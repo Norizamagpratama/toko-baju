@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Panel Penjual — Rel Pakaian</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Hanken+Grotesk:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="brand">Rel Pakaian · Penjual</div><div id="tools"></div></header>
+<main id="app"></main>
+<input type="file" id="pf" accept="image/*" hidden>
+<div id="toast" hidden></div>
+<script src="shared.js"></script>
+<script>
+const LABEL = { menunggu: "Menunggu pembayaran", baru: "Perlu diproses", diproses: "Sedang diproses", dikirim: "Dikirim", selesai: "Selesai" };
+const NEXT = { menunggu: ["baru", "Konfirmasi pembayaran"], baru: ["diproses", "Proses pesanan"], diproses: ["dikirim", "Tandai dikirim"], dikirim: ["selesai", "Tandai selesai"] };
+const FILTERS = [["baru", "Perlu diproses", ["baru"]], ["menunggu", "Menunggu bayar", ["menunggu"]], ["jalan", "Diproses / dikirim", ["diproses", "dikirim"]], ["selesai", "Selesai", ["selesai"]], ["semua", "Semua", null]];
+let P = [], O = [], delId = null, photoId = null, flt = "baru", timer = null;
+const logged = () => { try { return !!sessionStorage.getItem("pw"); } catch (e) { return false; } };
+const logout = () => { try { sessionStorage.removeItem("pw"); } catch (x) {} clearInterval(timer); };
+
+function gate(msg) {
+  $("#tools").innerHTML = "";
+  $("#app").innerHTML = `<form class="gate card" id="lf"><h2>Masuk penjual</h2><label class="field">Password<input type="password" id="pw" required autocomplete="current-password"></label>
+  <p class="low" id="err">${msg || ""}</p><div class="acts"><button class="btn pri" type="submit">Masuk</button></div></form>`;
+}
+async function refresh() {
+  try {
+    [P, O] = await Promise.all([api("/api/products"), api("/api/orders")]);
+    $("#tools").innerHTML = `<button class="btn sm" data-a="reload">Muat ulang</button> <button class="btn sm" data-a="out">Keluar</button>`;
+    draw();
+    clearInterval(timer); timer = setInterval(pollOrders, 15000);
+  } catch (e) {
+    if (e.status === 401) { logout(); gate("Password salah."); }
+    else $("#app").innerHTML = `<p class="low wrap">${esc(e.message)}</p>`;
+  }
+}
+async function pollOrders() { try { O = await api("/api/orders"); drawOrders(); } catch (e) {} }
+
+function draw() {
+  const rows = P.map(p => `<tr><td style="white-space:nowrap">${p.img ? `<img class="thumb" src="/api/image?id=${p.id}&v=${p.img}" alt="">` : `<span class="sw" style="background:${esc(p.color)}"></span>`}${esc(p.name)}</td>
+  <td style="white-space:nowrap"><button class="btn sm" data-a="photo" data-id="${p.id}">${p.img ? "Ganti foto" : "Tambah foto"}</button>${p.img ? ` <button class="btn sm del" data-a="unphoto" data-id="${p.id}">Hapus foto</button>` : ""}</td>
+  <td><input class="cell" type="number" min="0" step="1000" value="${p.price}" data-a="price" data-id="${p.id}" aria-label="Harga ${esc(p.name)}"></td>
+  <td><input class="cell ${p.stock <= 5 ? "low" : ""}" type="number" min="0" step="1" value="${p.stock}" data-a="stock" data-id="${p.id}" aria-label="Stok ${esc(p.name)}"></td>
+  <td style="text-align:right">${delId === p.id ? `<button class="btn sm del" data-a="del" data-id="${p.id}">Yakin hapus?</button> <button class="btn sm" data-a="delx">Batal</button>` : `<button class="btn sm del" data-a="del" data-id="${p.id}">Hapus</button>`}</td></tr>`).join("");
+  $("#app").innerHTML = `<div class="wrap"><div class="hero" style="text-align:left"><h1>Kelola toko</h1><p>Perubahan harga, stok, dan foto tersimpan otomatis dan langsung terlihat oleh pembeli.</p></div>
+  <div id="ords" style="margin-top:20px"></div>
+  <form class="card" id="addf"><h3>Tambah produk</h3>
+  <div class="g2"><label class="field">Nama produk<input name="name" required maxlength="60"></label><label class="field">Jenis<select name="type"><option value="kaos">Kaos</option><option value="long">Lengan panjang</option><option value="sweater">Sweater</option><option value="hoodie">Hoodie</option></select></label></div>
+  <div class="g2"><label class="field">Harga (Rp)<input name="price" type="number" min="0" step="1000" required></label><label class="field">Stok<input name="stock" type="number" min="0" required></label></div>
+  <div class="g2"><label class="field">Foto produk (opsional)<input name="foto" type="file" accept="image/*"></label><label class="field">Warna &amp; motif (dipakai jika tanpa foto)<span style="display:flex;gap:8px"><input name="color" type="color" value="#6b7f9e" style="height:38px;padding:3px;width:60px"><select name="stripe"><option value="">Polos</option><option value="1">Garis</option></select></span></label></div>
+  <div class="acts"><button class="btn pri" type="submit" id="addb">Tambah produk</button></div></form>
+  <h3 style="margin-bottom:8px">Produk (${P.length})</h3>
+  <div class="scroll"><table class="tbl" style="min-width:760px"><thead><tr><th>Produk</th><th>Foto</th><th>Harga (Rp)</th><th>Stok</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">Belum ada produk. Tambahkan lewat formulir di atas.</td></tr>'}</tbody></table></div></div>`;
+  drawOrders();
+}
+function drawOrders() {
+  const el = $("#ords"); if (!el) return;
+  const n = s => O.filter(o => s.includes(o.status)).length, need = n(["baru"]);
+  const f = FILTERS.find(x => x[0] === flt), list = f[2] ? O.filter(o => f[2].includes(o.status)) : O;
+  el.innerHTML = (need ? `<div class="alert"><b>${need} pesanan perlu diproses.</b> Pembeli sudah membayar dan mengisi alamat.</div>` : "") +
+  `<div class="card"><h3 style="margin-bottom:10px">Pesanan masuk</h3><div class="chips">${FILTERS.map(x => `<button class="chip" data-a="flt" data-f="${x[0]}" aria-pressed="${flt === x[0]}">${x[1]} (${x[2] ? n(x[2]) : O.length})</button>`).join("")}</div>
+  ${list.map(o => { const nx = NEXT[o.status]; return `<div class="ord"><div style="flex:1;min-width:220px"><b>${o.id}</b> <span class="badge ${o.status}">${LABEL[o.status] || o.status}</span><br>
+  <span>${esc(o.nama)}</span> <span class="muted">· WhatsApp ${esc(o.hp)}</span><br>
+  <span class="muted">${o.items.map(i => `${esc(i.name)} (${i.size}) ×${i.qty}`).join(", ")}</span><br>
+  <span class="muted">Alamat: ${esc(o.alamat)}, ${esc(o.kota)} ${esc(o.pos)}</span><br>
+  <span class="muted">Bayar: ${esc(o.bayar)} · ${new Date(o.date).toLocaleString("id-ID")}</span></div>
+  <div style="text-align:right"><b>${rp(o.total)}</b>${nx ? `<br><button class="btn sm pri" style="margin-top:8px" data-a="status" data-id="${o.id}" data-s="${nx[0]}">${nx[1]}</button>` : ""}</div></div>`; }).join("") || `<p class="muted">Tidak ada pesanan di kategori ini.</p>`}</div>`;
+}
+async function op(body, ok) {
+  try { P = await api("/api/products", body); delId = null; draw(); toast(ok); return true; }
+  catch (e) { toast(e.message); if (e.status === 401) { logout(); gate("Sesi berakhir, masuk lagi."); } return false; }
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  const a = b.dataset.a, id = b.dataset.id;
+  if (a === "reload") refresh();
+  else if (a === "out") { logout(); gate(); }
+  else if (a === "del") { if (delId === +id) op({ op: "del", id: +id }, "Produk dihapus"); else { delId = +id; draw(); } }
+  else if (a === "delx") { delId = null; draw(); }
+  else if (a === "photo") { photoId = +id; $("#pf").click(); }
+  else if (a === "unphoto") op({ op: "unphoto", id: +id }, "Foto dihapus");
+  else if (a === "flt") { flt = b.dataset.f; drawOrders(); }
+  else if (a === "status") {
+    try { O = await api("/api/orders", { op: "status", id, status: b.dataset.s }); drawOrders(); toast("Status diperbarui"); } catch (err) { toast(err.message); }
+  }
+});
+document.addEventListener("change", async e => {
+  const t = e.target;
+  if (t.id === "pf") {
+    const file = t.files[0]; t.value = ""; if (!file || !photoId) return;
+    try { toast("Mengunggah foto…"); await op({ op: "photo", id: photoId, data: await resizePhoto(file) }, "Foto tersimpan"); } catch (err) { toast(err.message); }
+    return;
+  }
+  const a = t.dataset.a; if (a !== "price" && a !== "stock") return;
+  try { P = await api("/api/products", { op: "set", id: +t.dataset.id, [a]: t.value }); const p = P.find(x => x.id === +t.dataset.id); t.value = p[a]; if (a === "stock") t.classList.toggle("low", p.stock <= 5); toast("Tersimpan"); }
+  catch (err) { toast(err.message); }
+});
+document.addEventListener("submit", async e => {
+  e.preventDefault();
+  if (e.target.id === "lf") { try { sessionStorage.setItem("pw", $("#pw").value); } catch (x) {} refresh(); }
+  if (e.target.id === "addf") {
+    const d = Object.fromEntries(new FormData(e.target)), file = d.foto; delete d.foto;
+    $("#addb").disabled = true;
+    if (await op({ op: "add", ...d }, "Produk ditambahkan") && file && file.size) {
+      try { await op({ op: "photo", id: P[P.length - 1].id, data: await resizePhoto(file) }, "Foto tersimpan"); } catch (err) { toast(err.message); }
+    }
+  }
+});
+logged() ? refresh() : gate();
+</script>
+</body>
+</html>

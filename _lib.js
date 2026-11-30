@@ -1,0 +1,24 @@
+const URL_ = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+
+async function redis(cmd) {
+  const r = await fetch(URL_, { method: "POST", headers: { Authorization: "Bearer " + TOKEN }, body: JSON.stringify(cmd) });
+  const d = await r.json();
+  if (d.error) throw new Error(d.error);
+  return d.result;
+}
+async function get(key, def) { const v = await redis(["GET", key]); return v ? JSON.parse(v) : def; }
+async function set(key, val) { await redis(["SET", key, JSON.stringify(val)]); }
+function admin(req) { return !!process.env.ADMIN_PASSWORD && req.headers["x-admin-password"] === process.env.ADMIN_PASSWORD; }
+
+const seed = [
+ {id:1,name:"Kaos Heavyweight",type:"kaos",color:"#ede7da",stripe:"",price:149000,stock:24,desc:"Katun tebal 240 gsm, potongan boxy yang jatuh rapi di badan."},
+ {id:2,name:"Kaos Garis Breton",type:"long",color:"#eee9df",stripe:"#2b3a55",price:189000,stock:12,desc:"Lengan panjang dengan garis klasik pelaut, katun lembut."},
+ {id:3,name:"Sweater Biru Langit",type:"long",color:"#8fa6d6",stripe:"",price:259000,stock:9,desc:"Rajut halus, hangat tapi tidak gerah."},
+ {id:4,name:"Sweater Hijau Zaitun",type:"long",color:"#4c5a3a",stripe:"",price:259000,stock:7,desc:"Warna tanah yang mudah dipadukan dengan celana apa pun."},
+ {id:5,name:"Crewneck Terakota",type:"sweater",color:"#a5502f",stripe:"",price:279000,stock:10,desc:"Fleece tipis dengan ribbing kuat di leher dan ujung lengan."},
+ {id:6,name:"Fleece Hoodie Abu",type:"hoodie",color:"#a3a7ad",stripe:"",price:349000,stock:15,desc:"Hoodie fleece tebal dengan kantong kanguru dan tali serut."},
+ {id:7,name:"Garment-Dyed Crew Sage",type:"sweater",color:"#a9b09a",stripe:"",price:299000,stock:6,desc:"Dicelup setelah dijahit, warna jadi unik di tiap potong."},
+ {id:8,name:"Hoodie Hitam",type:"hoodie",color:"#1e1e1f",stripe:"",price:369000,stock:18,desc:"Hoodie hitam pekat, kain padat dan tidak mudah pudar."}
+];
+module.exports = { redis, get, set, admin, seed };
