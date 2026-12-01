@@ -1,9 +1,9 @@
-const { redis } = require("./_lib");
+const { redis, imgKey } = require("./_lib");
 
 module.exports = async (req, res) => {
   try {
-    const id = String(req.query.id || "").replace(/\D/g, "");
-    const v = id && await redis(["GET", "img:" + id + (req.query.side === "back" ? ":back" : "")]);
+    const id = String(req.query.id || "").replace(/\D/g, ""), n = String(req.query.n || "f").replace(/[^a-z0-9]/gi, "");
+    const v = id && await redis(["GET", imgKey(id, n)]);
     if (!v) return res.status(404).end();
     res.setHeader("Content-Type", "image/jpeg");
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable"); // URL berubah lewat ?v= saat foto diganti

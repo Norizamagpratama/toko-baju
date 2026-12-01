@@ -26,6 +26,12 @@ const SIZES = ["S", "M", "L", "XL"];
 function normalize(P) {
   let changed = false;
   P.forEach(p => {
+    if (!p.photos) {   // galeri foto: foto depan/belakang lama dipindah jadi foto 1 dan 2
+      p.photos = [];
+      if (p.img) p.photos.push({ n: "f", v: p.img });
+      if (p.imgBack) p.photos.push({ n: "b", v: p.imgBack });
+      delete p.img; delete p.imgBack; changed = true;
+    }
     if (!p.sizes) {
       const n = Math.max(0, p.stock | 0), b = Math.floor(n / 4), r = n % 4;
       p.sizes = {}; SIZES.forEach((s, i) => p.sizes[s] = b + (i < r ? 1 : 0)); changed = true;
@@ -35,10 +41,11 @@ function normalize(P) {
   });
   return changed;
 }
+const imgKey = (pid, n) => n === "f" ? "img:" + pid : n === "b" ? "img:" + pid + ":back" : "img:" + pid + ":" + n;
 const tokenOf = req => String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
 async function userFromReq(req) {                     // pembeli yang sedang masuk (atau null)
   const t = tokenOf(req); if (!t) return null;
   const email = await redis(["GET", "sess:" + t]);
   return email ? await get("user:" + email, null) : null;
 }
-module.exports = { redis, get, set, admin, seed, SIZES, normalize, tokenOf, userFromReq };
+module.exports = { redis, get, set, admin, seed, SIZES, normalize, tokenOf, userFromReq, imgKey };

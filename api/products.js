@@ -1,4 +1,4 @@
-const { redis, get, set, admin, seed, SIZES, normalize } = require("./_lib");
+const { redis, get, set, admin, seed, SIZES, normalize, imgKey } = require("./_lib");
 const TYPES = ["kaos", "long", "sweater", "hoodie"];
 const int = v => Math.max(0, Math.round(+v) || 0);
 const JPG = "data:image/jpeg;base64,";
@@ -32,16 +32,21 @@ module.exports = async (req, res) => {
     } else if (b.op === "photo") {
       if (!p) return res.status(404).json({ error: "Produk tidak ditemukan" });
       if (typeof b.data !== "string" || !b.data.startsWith(JPG) || b.data.length > 600000) return res.status(400).json({ error: "Foto tidak valid atau terlalu besar" });
-      const back = b.side === "back";
-      await redis(["SET", "img:" + p.id + (back ? ":back" : ""), b.data]);
-      p[back ? "imgBack" : "img"] = Date.now();
+      if (p.photos.length >= 8) return res.status(400).json({ error: "Maksimal 8 foto per produk" });
+      const n = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await redis(["SET", imgKey(p.id, n), b.data]);
+      p.photos.push({ n, v: Date.now() });
     } else if (b.op === "unphoto") {
-      if (!p) return res.status(404).json({ error: "Produk tidak ditemukan" });
-      const back = b.side === "back";
-      await redis(["DEL", "img:" + p.id + (back ? ":back" : "")]);
-      delete p[back ? "imgBack" : "img"];
+      const f = p && p.photos.find(x => x.n === b.n);
+      if (!f) return res.status(404).json({ error: "Foto tidak ditemukan" });
+      await redis(["DEL", imgKey(p.id, f.n)]);
+      p.photos = p.photos.filter(x => x !== f);
+    } else if (b.op === "photofirst") {                                  // jadikan foto utama (tampil di rel)
+      const i = p ? p.photos.findIndex(x => x.n === b.n) : -1;
+      if (i < 0) return res.status(404).json({ error: "Foto tidak ditemukan" });
+      if (i > 0) p.photos.unshift(...p.photos.splice(i, 1));
     } else if (b.op === "del") {
-      await redis(["DEL", "img:" + b.id]); await redis(["DEL", "img:" + b.id + ":back"]);
+      for (const f of (p ? p.photos : [])) await redis(["DEL", imgKey(b.id, f.n)]);
       P = P.filter(x => x.id !== b.id);
     } else return res.status(400).json({ error: "Operasi tidak dikenal" });
 
