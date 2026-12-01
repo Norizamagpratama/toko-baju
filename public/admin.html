@@ -11,7 +11,7 @@
 <body>
 <header class="top"><div class="brand">Rel Pakaian · Penjual</div><div id="tools"></div></header>
 <main id="app"></main>
-<input type="file" id="pf" accept="image/*" hidden>
+<input type="file" id="pf" accept="image/*" multiple hidden>
 <div id="toast" hidden></div>
 <script src="shared.js"></script>
 <script>
@@ -19,7 +19,7 @@ const LABEL = { menunggu: "Menunggu pembayaran", baru: "Perlu diproses", diprose
 const NEXT = { menunggu: ["baru", "Konfirmasi pembayaran"], baru: ["diproses", "Proses pesanan"], diproses: ["dikirim", "Tandai dikirim"], dikirim: ["selesai", "Tandai selesai"] };
 const FILTERS = [["baru", "Perlu diproses", ["baru"]], ["menunggu", "Menunggu bayar", ["menunggu"]], ["jalan", "Diproses / dikirim", ["diproses", "dikirim"]], ["selesai", "Selesai", ["selesai"]], ["semua", "Semua", null]];
 const sz = (p, s) => (p.sizes && p.sizes[s]) || 0;
-let P = [], O = [], delId = null, photoId = null, photoSide = "front", flt = "baru", timer = null;
+let P = [], O = [], delId = null, photoId = null, flt = "baru", timer = null;
 const logged = () => { try { return !!sessionStorage.getItem("pw"); } catch (e) { return false; } };
 const logout = () => { try { sessionStorage.removeItem("pw"); } catch (x) {} clearInterval(timer); };
 
@@ -42,10 +42,13 @@ async function refresh() {
 async function pollOrders() { try { [O, P] = await Promise.all([api("/api/orders"), api("/api/products")]); drawOrders(); syncStock(); } catch (e) {} }
 
 function pcard(p) {
-  return `<div class="card pcard"><div class="phead">${p.img ? `<img class="thumb" src="/api/image?id=${p.id}&v=${p.img}" alt="">` : `<span class="sw" style="background:${esc(p.color)}"></span>`}
+  const ph = p.photos || [];
+  return `<div class="card pcard"><div class="phead">${ph[0] ? `<img class="thumb" src="/api/image?id=${p.id}&n=${ph[0].n}&v=${ph[0].v}" alt="">` : `<span class="sw" style="background:${esc(p.color)}"></span>`}
   <div style="flex:1;min-width:150px"><b>${esc(p.name)}</b><br><span class="muted">Total stok: <b id="tot${p.id}" class="${p.stock <= 5 ? "low" : ""}">${p.stock}</b></span></div>
-  <div class="pbtn"><button class="btn sm" data-a="photo" data-id="${p.id}">${p.img ? "Ganti foto depan" : "Foto depan"}</button><button class="btn sm" data-a="photo" data-side="back" data-id="${p.id}">${p.imgBack ? "Ganti foto belakang" : "Foto belakang"}</button>${p.img ? `<button class="btn sm del" data-a="unphoto" data-side="front" data-id="${p.id}">Hapus foto depan</button>` : ""}${p.imgBack ? `<button class="btn sm del" data-a="unphoto" data-side="back" data-id="${p.id}">Hapus foto belakang</button>` : ""}
-  ${delId === p.id ? `<button class="btn sm del" data-a="del" data-id="${p.id}">Yakin hapus?</button><button class="btn sm" data-a="delx">Batal</button>` : `<button class="btn sm del" data-a="del" data-id="${p.id}">Hapus produk</button>`}</div></div>
+  <div class="pbtn">${delId === p.id ? `<button class="btn sm del" data-a="del" data-id="${p.id}">Yakin hapus?</button><button class="btn sm" data-a="delx">Batal</button>` : `<button class="btn sm del" data-a="del" data-id="${p.id}">Hapus produk</button>`}</div></div>
+  <span class="lbl">Foto produk (${ph.length}/8) · foto pertama tampil di rel, pembeli bisa menggesernya</span>
+  <div class="pstrip">${ph.map((f, i) => `<div class="pth"><img src="/api/image?id=${p.id}&n=${f.n}&v=${f.v}" alt="Foto ${i + 1}"><button class="x" data-a="unphoto" data-id="${p.id}" data-n="${f.n}" aria-label="Hapus foto ${i + 1}">×</button>${i ? `<button class="mk" data-a="photofirst" data-id="${p.id}" data-n="${f.n}">Jadikan utama</button>` : `<span class="mk on">Utama</span>`}</div>`).join("")}
+  ${ph.length < 8 ? `<button class="btn sm" data-a="photo" data-id="${p.id}">+ Tambah foto</button>` : ""}${ph.length ? "" : `<span class="muted">Belum ada foto, toko memakai gambar baju.</span>`}</div>
   <div class="pgrid"><label class="field">Harga (Rp)<input class="cell" type="number" min="0" step="1000" value="${p.price}" data-a="price" data-id="${p.id}"></label>
   <div><span class="lbl">Stok per ukuran</span><div class="sizes">${SIZES.map(s => `<label class="sz">${s}<input class="cell" type="number" min="0" step="1" value="${sz(p, s)}" data-a="size" data-s="${s}" data-id="${p.id}" aria-label="Stok ${esc(p.name)} ukuran ${s}"></label>`).join("")}</div></div></div>
   <label class="field">Deskripsi produk<textarea class="cell" rows="2" maxlength="400" data-a="desc" data-id="${p.id}" placeholder="Bahan, potongan, perawatan…">${esc(p.desc || "")}</textarea></label></div>`;
@@ -58,7 +61,7 @@ function draw() {
   <label class="field">Harga (Rp)<input name="price" type="number" min="0" step="1000" required></label>
   <span class="lbl">Stok per ukuran (isi 0 jika ukuran tidak tersedia)</span><div class="sizes">${SIZES.map(s => `<label class="sz">${s}<input class="cell" name="sz_${s}" type="number" min="0" step="1" value="0" required></label>`).join("")}</div>
   <label class="field">Deskripsi produk<textarea name="desc" rows="3" maxlength="400" placeholder="Bahan, potongan, perawatan…"></textarea></label>
-  <div class="g2"><div><label class="field">Foto depan (opsional)<input name="foto" type="file" accept="image/*"></label><label class="field">Foto belakang (opsional)<input name="fotoBack" type="file" accept="image/*"></label></div><label class="field">Warna &amp; motif (dipakai jika tanpa foto)<span style="display:flex;gap:8px"><input name="color" type="color" value="#6b7f9e" style="height:38px;padding:3px;width:60px"><select name="stripe"><option value="">Polos</option><option value="1">Garis</option></select></span></label></div>
+  <div class="g2"><label class="field">Foto produk (opsional, boleh pilih beberapa)<input name="foto" type="file" accept="image/*" multiple></label><label class="field">Warna &amp; motif (dipakai jika tanpa foto)<span style="display:flex;gap:8px"><input name="color" type="color" value="#6b7f9e" style="height:38px;padding:3px;width:60px"><select name="stripe"><option value="">Polos</option><option value="1">Garis</option></select></span></label></div>
   <div class="acts"><button class="btn pri" type="submit" id="addb">Tambah produk</button></div></form>
   <h3 style="margin-bottom:10px">Produk (${P.length})</h3>
   ${P.map(pcard).join("") || '<p class="muted">Belum ada produk. Tambahkan lewat formulir di atas.</p>'}</div>`;
@@ -94,8 +97,9 @@ document.addEventListener("click", async e => {
   else if (a === "out") { logout(); gate(); }
   else if (a === "del") { if (delId === +id) op({ op: "del", id: +id }, "Produk dihapus"); else { delId = +id; draw(); } }
   else if (a === "delx") { delId = null; draw(); }
-  else if (a === "photo") { photoId = +id; photoSide = b.dataset.side || "front"; $("#pf").click(); }
-  else if (a === "unphoto") op({ op: "unphoto", id: +id, side: b.dataset.side || "front" }, "Foto dihapus");
+  else if (a === "photo") { photoId = +id; $("#pf").click(); }
+  else if (a === "photofirst") op({ op: "photofirst", id: +id, n: b.dataset.n }, "Foto utama diganti");
+  else if (a === "unphoto") op({ op: "unphoto", id: +id, n: b.dataset.n }, "Foto dihapus");
   else if (a === "flt") { flt = b.dataset.f; drawOrders(); }
   else if (a === "status") {
     try { O = await api("/api/orders", { op: "status", id, status: b.dataset.s }); drawOrders(); toast("Status diperbarui"); } catch (err) { toast(err.message); }
@@ -104,8 +108,10 @@ document.addEventListener("click", async e => {
 document.addEventListener("change", async e => {
   const t = e.target;
   if (t.id === "pf") {
-    const file = t.files[0]; t.value = ""; if (!file || !photoId) return;
-    try { toast("Mengunggah foto…"); await op({ op: "photo", id: photoId, side: photoSide, data: await resizePhoto(file) }, "Foto tersimpan"); } catch (err) { toast(err.message); }
+    const files = [...t.files]; t.value = ""; if (!files.length || !photoId) return;
+    for (let k = 0; k < files.length; k++) {
+      try { toast(`Mengunggah foto ${k + 1}/${files.length}…`); if (!await op({ op: "photo", id: photoId, data: await resizePhoto(files[k]) }, "Foto tersimpan")) break; } catch (err) { toast(err.message); break; }
+    }
     return;
   }
   const a = t.dataset.a; if (!["price", "size", "desc"].includes(a)) return;
@@ -118,14 +124,12 @@ document.addEventListener("submit", async e => {
   e.preventDefault();
   if (e.target.id === "lf") { try { sessionStorage.setItem("pw", $("#pw").value); } catch (x) {} refresh(); }
   if (e.target.id === "addf") {
-    const d = Object.fromEntries(new FormData(e.target)), file = d.foto, fileB = d.fotoBack; delete d.foto; delete d.fotoBack; d.sizes = {}; SIZES.forEach(s => { d.sizes[s] = d["sz_" + s]; delete d["sz_" + s]; });
+    const d = Object.fromEntries(new FormData(e.target)), files = [...e.target.foto.files]; delete d.foto; d.sizes = {}; SIZES.forEach(s => { d.sizes[s] = d["sz_" + s]; delete d["sz_" + s]; });
     $("#addb").disabled = true;
     const okAdd = await op({ op: "add", ...d }, "Produk ditambahkan"); if ($("#addb")) $("#addb").disabled = false;
     if (okAdd) {
       const nid = P[P.length - 1].id;
-      for (const [f, side] of [[file, "front"], [fileB, "back"]]) if (f && f.size) {
-        try { await op({ op: "photo", id: nid, side, data: await resizePhoto(f) }, "Foto tersimpan"); } catch (err) { toast(err.message); }
-      }
+      for (const f of files) { try { if (!await op({ op: "photo", id: nid, data: await resizePhoto(f) }, "Foto tersimpan")) break; } catch (err) { toast(err.message); break; } }
     }
   }
 });

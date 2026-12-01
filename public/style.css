@@ -108,3 +108,22 @@ a{color:var(--accent)}
 .foot{border-top:1px solid var(--line);margin-top:30px}
 .foot-in{max-width:1100px;margin:0 auto;padding:26px 20px calc(26px + env(safe-area-inset-bottom,0px));display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;font-size:14px}
 .foot a{text-decoration:none;font-weight:500}.foot a:hover{text-decoration:underline}
+.sheet.big .stw{position:relative;flex:1;min-height:0;width:100%;display:flex}
+.sheet.big .stage{touch-action:pan-y;user-select:none}
+.sheet.big .stage .pic{-webkit-user-drag:none;user-select:none}
+.arw{position:absolute;top:50%;transform:translateY(-50%);z-index:2;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:26px;line-height:1;display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.2);padding:0 0 4px}
+.arw:hover{background:var(--ink);color:var(--bg)}
+.arw.l{left:4px}.arw.r{right:4px}
+.dots{display:flex;gap:6px;justify-content:center;margin-top:10px;min-height:8px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--line)}.dot.on{background:var(--ink)}
+.oul{animation:oul .15s ease-in forwards}.our{animation:our .15s ease-in forwards}
+.inr{animation:inr .2s ease-out}.inl{animation:inl .2s ease-out}
+@keyframes oul{to{opacity:0;transform:translateX(-40px)}}@keyframes our{to{opacity:0;transform:translateX(40px)}}
+@keyframes inr{from{opacity:0;transform:translateX(40px)}}@keyframes inl{from{opacity:0;transform:translateX(-40px)}}
+@media (prefers-reduced-motion:reduce){.oul,.our,.inr,.inl{animation:none}}
+.pstrip{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;margin-top:12px}
+.pth{position:relative;width:64px}
+.pth img{width:64px;height:84px;object-fit:cover;border-radius:6px;border:1px solid var(--line);display:block}
+.pth .x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:var(--bad);color:#fff;font-size:14px;line-height:1;padding:0}
+.pth .mk{display:block;width:100%;margin-top:4px;font-size:11px;border:1px solid var(--line);background:none;border-radius:6px;padding:2px 0;text-align:center;color:var(--mute)}
+.pth .mk.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}

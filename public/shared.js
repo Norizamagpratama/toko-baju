@@ -9,9 +9,11 @@ const PATH = {
 };
 PATH.sweater = PATH.hoodie = PATH.long;
 
-function garment(p, back) {   // back = tampak belakang
-  if (back && p.imgBack) return `<img class="pic photo" src="/api/image?id=${p.id}&side=back&v=${p.imgBack}" alt="">`;
-  if (p.img) return `<img class="pic photo" src="/api/image?id=${p.id}&v=${p.img}" alt="">`;
+const slideCount = p => p.photos && p.photos.length ? p.photos.length : 2;   // tanpa foto: gambar depan & belakang
+function garment(p, i) {
+  i = i || 0;
+  if (p.photos && p.photos.length) { const f = p.photos[i % p.photos.length]; return `<img class="pic photo" src="/api/image?id=${p.id}&n=${f.n}&v=${f.v}" alt="">`; }
+  const back = i === 1;
   const d = PATH[p.type] || PATH.long, id = "c" + p.id;
   let s = `<svg class="pic" viewBox="0 0 100 128" aria-hidden="true"><path d="M50 14 C50 8 56 8 56 4 C56 0 50 0 50 4" fill="none" stroke="#777" stroke-width="1.6"/><path d="M50 14 L14 32 M50 14 L86 32" stroke="#8a8680" stroke-width="2" stroke-linecap="round"/>`;
   s += `<clipPath id="${id}"><path d="${d}"/></clipPath><path d="${d}" fill="${esc(p.color)}"/>`;

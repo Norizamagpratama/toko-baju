@@ -80,25 +80,23 @@ function render() {
 }
 
 /* ---------- detail produk (3/4 layar) ---------- */
+const dots = (n, i) => n > 1 ? Array.from({ length: n }, (_, k) => `<span class="dot ${k === i ? "on" : ""}"></span>`).join("") : "";
 function drawDetail() {
-  const p = prod(sel.id), left = sz(p, sel.size) - inCart(p.id, sel.size), hasBack = !p.img || p.imgBack;
-  modal(`<div class="row"><div class="pv"><div class="stage" id="stage">${garment(p, sel.back)}</div>
-  ${hasBack ? `<div class="chips" style="justify-content:center;margin:12px 0 0"><button class="chip" data-a="view" data-v="front" aria-pressed="${!sel.back}">Tampak depan</button><button class="chip" data-a="view" data-v="back" aria-pressed="${!!sel.back}">Tampak belakang</button></div>` : ""}</div>
+  const p = prod(sel.id), left = sz(p, sel.size) - inCart(p.id, sel.size), n = slideCount(p);
+  modal(`<div class="row"><div class="pv"><div class="stw">${n > 1 ? `<button class="arw l" data-a="go" data-d="-1" aria-label="Foto sebelumnya">‹</button>` : ""}<div class="stage" id="stage">${garment(p, sel.i)}</div>${n > 1 ? `<button class="arw r" data-a="go" data-d="1" aria-label="Foto berikutnya">›</button>` : ""}</div><div class="dots" id="dots">${dots(n, sel.i)}</div></div>
   <div class="info"><div style="display:flex;justify-content:space-between;gap:10px"><h2>${esc(p.name)}</h2><button class="btn sm" data-a="close" aria-label="Tutup">✕</button></div>
   <div class="price">${rp(p.price)}</div><p class="muted">${esc(p.desc)}</p>
-  <span class="lbl">Ukuran</span><div class="chips">${SIZES.map(s => { const n = sz(p, s); return `<button class="chip" data-a="size" data-s="${s}" aria-pressed="${sel.size === s}" ${n < 1 ? "disabled" : ""} style="${n < 1 ? "opacity:.4;text-decoration:line-through;cursor:not-allowed" : ""}" title="${n < 1 ? "Stok habis" : "Tersedia " + n}">${s}</button>`; }).join("")}</div>
+  <span class="lbl">Ukuran</span><div class="chips">${SIZES.map(s => { const c = sz(p, s); return `<button class="chip" data-a="size" data-s="${s}" aria-pressed="${sel.size === s}" ${c < 1 ? "disabled" : ""} style="${c < 1 ? "opacity:.4;text-decoration:line-through;cursor:not-allowed" : ""}" title="${c < 1 ? "Stok habis" : "Tersedia " + c}">${s}</button>`; }).join("")}</div>
   <span class="lbl">Jumlah · ukuran ${sel.size} tersedia ${Math.max(0, left)}</span>
   <div class="step"><button data-a="qty" data-d="-1" aria-label="Kurangi">−</button><span>${sel.qty}</span><button data-a="qty" data-d="1" aria-label="Tambah">+</button></div>
   <div class="acts"><button class="btn" data-a="add" ${left < 1 ? "disabled" : ""}>Tambah ke keranjang</button><button class="btn pri" data-a="buynow" ${left < 1 ? "disabled" : ""}>Beli sekarang</button></div>
   ${left < 1 ? '<p class="low">Stok ukuran ini habis atau semuanya sudah ada di keranjang.</p>' : ""}</div></div>`, "big");
 }
-function flipTo(back) {
-  if (!!sel.back === back) return;
-  sel.back = back;
-  const st = $("#stage"), p = prod(sel.id);
-  document.querySelectorAll('[data-a="view"]').forEach(x => x.setAttribute("aria-pressed", (x.dataset.v === "back") === back));
-  st.firstElementChild.classList.add("fo");
-  setTimeout(() => { st.innerHTML = garment(p, back); st.firstElementChild.classList.add("fi"); }, 220);
+function go(d) {   // geser ke foto berikutnya/sebelumnya
+  const p = prod(sel.id), n = slideCount(p), st = $("#stage"); if (n < 2 || !st) return;
+  sel.i = (sel.i + d + n) % n;
+  st.firstElementChild.classList.add(d > 0 ? "oul" : "our");
+  setTimeout(() => { const s2 = $("#stage"); if (!s2) return; s2.innerHTML = garment(p, sel.i); s2.firstElementChild.classList.add(d > 0 ? "inr" : "inl"); $("#dots").innerHTML = dots(n, sel.i); }, 150);
 }
 function addSel() {
   if (!user) { needLogin(drawDetail, "Masuk atau daftar dulu agar produk ini tersimpan aman di keranjang Anda."); return false; }
@@ -183,9 +181,9 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-a]"); if (!b) return;
   if (b.tagName === "A") e.preventDefault();
   const a = b.dataset.a, id = +b.dataset.id, i = +b.dataset.i;
-  if (a === "open") { const p = prod(id); sel = { id, size: SIZES.find(x => sz(p, x) > 0) || "M", qty: 1, back: false }; drawDetail(); }
+  if (a === "open") { const p = prod(id); sel = { id, size: SIZES.find(x => sz(p, x) > 0) || "M", qty: 1, i: 0 }; drawDetail(); }
   else if (a === "close") closeM();
-  else if (a === "view") flipTo(b.dataset.v === "back");
+  else if (a === "go") go(+b.dataset.d);
   else if (a === "size") { sel.size = b.dataset.s; sel.qty = 1; drawDetail(); }
   else if (a === "qty") { const p = prod(sel.id); sel.qty = Math.max(1, Math.min(Math.max(1, sz(p, sel.size) - inCart(p.id, sel.size)), sel.qty + +b.dataset.d)); drawDetail(); }
   else if (a === "add") { if (addSel()) { closeM(); toast("Ditambahkan ke keranjang"); } }
@@ -205,7 +203,13 @@ document.addEventListener("submit", e => {
   if (e.target.id === "ckf") placeOrder(e.target);
   if (e.target.id === "authf") doAuth(e.target);
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeM(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeM();
+  if (!$("#m").hidden && $("#stage") && sel) { if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1); }
+});
+let sx = null;   // geser (swipe) di HP atau drag di laptop
+document.addEventListener("pointerdown", e => { sx = e.target.closest("#stage") ? e.clientX : null; });
+document.addEventListener("pointerup", e => { if (sx === null) return; const dx = e.clientX - sx; sx = null; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); });
 document.addEventListener("pointermove", e => {
   const it = e.target.closest && e.target.closest(".item"); if (!it || e.pointerType === "touch") return;
   const r = it.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
