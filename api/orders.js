@@ -24,6 +24,7 @@ module.exports = async (req, res) => {
       const O = await get("orders", []), o = O.find(x => x.id === b.id);
       if (!o || !STATUS.includes(b.status)) return res.status(400).json({ error: "Pesanan atau status tidak valid" });
       o.status = b.status;
+      if (b.status === "selesai") o.doneAt = new Date().toISOString();   // dipakai untuk rekap pendapatan per bulan
       if (b.status === "baru" && !o.paidAt) o.paidAt = new Date().toISOString();
       await set("orders", O);
       return res.status(200).json(O);
@@ -65,7 +66,6 @@ module.exports = async (req, res) => {
     O.unshift(order);
     await set("products", P);
     await set("orders", O.slice(0, 500));
-    await set("cart:" + user.email, []);                                 // keranjang dikosongkan setelah checkout
     res.status(200).json(order);
   } catch (e) { res.status(500).json({ error: "Kesalahan server: " + e.message }); }
 };
