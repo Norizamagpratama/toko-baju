@@ -21,4 +21,24 @@ const seed = [
  {id:7,name:"Garment-Dyed Crew Sage",type:"sweater",color:"#a9b09a",stripe:"",price:299000,stock:6,desc:"Dicelup setelah dijahit, warna jadi unik di tiap potong."},
  {id:8,name:"Hoodie Hitam",type:"hoodie",color:"#1e1e1f",stripe:"",price:369000,stock:18,desc:"Hoodie hitam pekat, kain padat dan tidak mudah pudar."}
 ];
-module.exports = { redis, get, set, admin, seed };
+const SIZES = ["S", "M", "L", "XL"];
+// Stok per ukuran: produk lama (hanya "stock") dibagi rata ke S/M/L/XL sekali saja; stock = jumlah semua ukuran
+function normalize(P) {
+  let changed = false;
+  P.forEach(p => {
+    if (!p.sizes) {
+      const n = Math.max(0, p.stock | 0), b = Math.floor(n / 4), r = n % 4;
+      p.sizes = {}; SIZES.forEach((s, i) => p.sizes[s] = b + (i < r ? 1 : 0)); changed = true;
+    }
+    const t = SIZES.reduce((a, s) => a + (p.sizes[s] || 0), 0);
+    if (p.stock !== t) { p.stock = t; changed = true; }
+  });
+  return changed;
+}
+const tokenOf = req => String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+async function userFromReq(req) {                     // pembeli yang sedang masuk (atau null)
+  const t = tokenOf(req); if (!t) return null;
+  const email = await redis(["GET", "sess:" + t]);
+  return email ? await get("user:" + email, null) : null;
+}
+module.exports = { redis, get, set, admin, seed, SIZES, normalize, tokenOf, userFromReq };
