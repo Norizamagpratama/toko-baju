@@ -42,10 +42,20 @@ function normalize(P) {
   return changed;
 }
 const imgKey = (pid, n) => n === "f" ? "img:" + pid : n === "b" ? "img:" + pid + ":back" : "img:" + pid + ":" + n;
+const PAYDEFAULT = { cod: true, qr: 0, methods: [
+  { id: 1, type: "bank", name: "BCA", number: "123 456 7890", holder: "Rel Pakaian", active: true },
+  { id: 2, type: "bank", name: "Mandiri", number: "098 765 4321", holder: "Rel Pakaian", active: true },
+  { id: 3, type: "ewallet", name: "GoPay", number: "0812-0000-1111", holder: "Rel Pakaian", active: true },
+  { id: 4, type: "ewallet", name: "OVO", number: "0812-0000-1111", holder: "Rel Pakaian", active: true }] };
+async function getPay() {                              // pengaturan pembayaran toko (diisi contoh saat pertama kali)
+  let S = await get("pay", null);
+  if (!S) { S = JSON.parse(JSON.stringify(PAYDEFAULT)); await set("pay", S); }
+  return S;
+}
 const tokenOf = req => String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
 async function userFromReq(req) {                     // pembeli yang sedang masuk (atau null)
   const t = tokenOf(req); if (!t) return null;
   const email = await redis(["GET", "sess:" + t]);
   return email ? await get("user:" + email, null) : null;
 }
-module.exports = { redis, get, set, admin, seed, SIZES, normalize, tokenOf, userFromReq, imgKey };
+module.exports = { redis, get, set, admin, seed, SIZES, normalize, tokenOf, userFromReq, imgKey, getPay };
