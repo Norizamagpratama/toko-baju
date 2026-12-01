@@ -12,14 +12,16 @@
 <header class="top"><div class="brand">Rel Pakaian · Penjual</div><div id="tools"></div></header>
 <main id="app"></main>
 <input type="file" id="pf" accept="image/*" multiple hidden>
+<input type="file" id="qf" accept="image/*" hidden>
 <div id="toast" hidden></div>
 <script src="shared.js"></script>
 <script>
-const LABEL = { menunggu: "Menunggu pembayaran", baru: "Perlu diproses", diproses: "Sedang diproses", dikirim: "Dikirim", selesai: "Selesai" };
-const NEXT = { menunggu: ["baru", "Konfirmasi pembayaran"], baru: ["diproses", "Proses pesanan"], diproses: ["dikirim", "Tandai dikirim"], dikirim: ["selesai", "Tandai selesai"] };
-const FILTERS = [["baru", "Perlu diproses", ["baru"]], ["menunggu", "Menunggu bayar", ["menunggu"]], ["jalan", "Diproses / dikirim", ["diproses", "dikirim"]], ["selesai", "Selesai", ["selesai"]]];
+const LABEL = { menunggu: "Menunggu pembayaran", verifikasi: "Menunggu konfirmasi", baru: "Perlu diproses", diproses: "Sedang diproses", dikirim: "Dikirim", selesai: "Selesai" };
+const NEXT = { menunggu: ["baru", "Konfirmasi pembayaran"], verifikasi: ["baru", "Konfirmasi pembayaran"], baru: ["diproses", "Proses pesanan"], diproses: ["dikirim", "Tandai dikirim"], dikirim: ["selesai", "Tandai selesai"] };
+const FILTERS = [["verif", "Perlu konfirmasi", ["verifikasi"]], ["baru", "Perlu diproses", ["baru"]], ["menunggu", "Menunggu bayar", ["menunggu"]], ["jalan", "Diproses / dikirim", ["diproses", "dikirim"]], ["selesai", "Selesai", ["selesai"]]];
 const sz = (p, s) => (p.sizes && p.sizes[s]) || 0;
-let tab = ["tambah", "daftar", "pesanan", "riwayat"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "pesanan", hm = "all";
+let tab = ["tambah", "daftar", "pesanan", "riwayat", "bayar"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "pesanan", hm = "all";
+let PM = { methods: [], cod: true, qr: 0 }, pmDel = null;
 let P = [], O = [], delId = null, photoId = null, flt = "baru", timer = null;
 const logged = () => { try { return !!sessionStorage.getItem("pw"); } catch (e) { return false; } };
 const logout = () => { try { sessionStorage.removeItem("pw"); } catch (x) {} clearInterval(timer); };
@@ -31,7 +33,8 @@ function gate(msg) {
 }
 async function refresh() {
   try {
-    [P, O] = await Promise.all([api("/api/products"), api("/api/orders")]);
+    [P, O, PM] = await Promise.all([api("/api/products"), api("/api/orders"), api("/api/payments?all=1")]);
+    if (O.some(o => o.status === "verifikasi")) flt = "verif";
     $("#tools").innerHTML = `<button class="btn sm" data-a="reload">Muat ulang</button> <button class="btn sm" data-a="out">Keluar</button>`;
     draw();
     clearInterval(timer); timer = setInterval(pollOrders, 15000);
@@ -54,18 +57,18 @@ function pcard(p) {
   <div><span class="lbl">Stok per ukuran</span><div class="sizes">${SIZES.map(s => `<label class="sz">${s}<input class="cell" type="number" min="0" step="1" value="${sz(p, s)}" data-a="size" data-s="${s}" data-id="${p.id}" aria-label="Stok ${esc(p.name)} ukuran ${s}"></label>`).join("")}</div></div></div>
   <label class="field">Deskripsi produk<textarea class="cell" rows="2" maxlength="400" data-a="desc" data-id="${p.id}" placeholder="Bahan, potongan, perawatan…">${esc(p.desc || "")}</textarea></label></div>`;
 }
-const TABS = [["tambah", "Tambah produk"], ["daftar", "Daftar produk"], ["pesanan", "Pesanan"], ["riwayat", "Riwayat pesanan"]];
+const TABS = [["tambah", "Tambah produk"], ["daftar", "Daftar produk"], ["pesanan", "Pesanan"], ["riwayat", "Riwayat pesanan"], ["bayar", "Pembayaran"]];
 function draw() {
   $("#app").innerHTML = `<div class="wrap"><div class="hero" style="text-align:left"><h1>Kelola toko</h1><p>Stok berkurang otomatis saat ada yang membeli, dan semua perubahan langsung terlihat oleh pembeli.</p></div>
   <nav class="tabs" id="tabs" role="tablist" aria-label="Menu penjual"></nav><div id="panel"></div></div>`;
   drawTabs(); drawPanel();
 }
 function drawTabs() {
-  const need = O.filter(o => o.status === "baru").length;
+  const need = O.filter(o => o.status === "baru" || o.status === "verifikasi").length;
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<button class="tab" role="tab" aria-selected="${tab === k}" data-a="tab" data-t="${k}">${l}${k === "pesanan" && need ? `<span class="cnt">${need}</span>` : ""}</button>`).join("");
 }
 function drawPanel() {
-  $("#panel").innerHTML = tab === "tambah" ? viewTambah() : tab === "daftar" ? viewDaftar() : tab === "pesanan" ? '<div id="ords"></div>' : viewRiwayat();
+  $("#panel").innerHTML = tab === "tambah" ? viewTambah() : tab === "daftar" ? viewDaftar() : tab === "pesanan" ? '<div id="ords"></div>' : tab === "bayar" ? viewBayar() : viewRiwayat();
   if (tab === "pesanan") drawOrders();
 }
 function viewTambah() {
@@ -93,14 +96,15 @@ function ordCard(o, act) {
   <span>${esc(o.nama)}</span> <span class="muted">· WhatsApp ${esc(o.hp)} · akun ${esc(o.email || "-")}</span><br>
   <span class="muted">${o.items.map(i => `${esc(i.name)} (${i.size}) ×${i.qty}`).join(", ")}</span><br>
   <span class="muted">Alamat: ${esc(o.alamat)}, ${esc(o.kota)} ${esc(o.pos)}</span><br>
-  <span class="muted">Bayar: ${esc(o.bayar)} · Dipesan ${new Date(o.date).toLocaleString("id-ID")}${o.doneAt ? " · Selesai " + new Date(o.doneAt).toLocaleString("id-ID") : ""}</span></div>
-  <div style="text-align:right"><b>${rp(o.total)}</b>${act && nx ? `<br><button class="btn sm pri" style="margin-top:8px" data-a="status" data-id="${o.id}" data-s="${nx[0]}">${nx[1]}</button>` : ""}</div></div>`;
+  <span class="muted">Bayar: ${esc(o.bayar)} · Dipesan ${new Date(o.date).toLocaleString("id-ID")}${o.doneAt ? " · Selesai " + new Date(o.doneAt).toLocaleString("id-ID") : ""}</span>
+  ${o.proof ? `<div style="margin-top:8px;display:flex;gap:10px;align-items:center"><a href="/api/image?proof=${o.proof.k}&v=${o.proof.v}" target="_blank" rel="noopener" title="Buka bukti pembayaran"><img class="proofth" src="/api/image?proof=${o.proof.k}&v=${o.proof.v}" alt="Bukti pembayaran ${o.id}"></a><span class="muted">Bukti pembayaran · klik untuk memperbesar</span></div>` : ""}</div>
+  <div style="text-align:right"><b>${rp(o.total)}</b>${act && nx ? `<br><button class="btn sm pri" style="margin-top:8px" data-a="status" data-id="${o.id}" data-s="${nx[0]}">${nx[1]}</button>` : ""}${act && o.status === "verifikasi" ? `<br><button class="btn sm del" style="margin-top:6px" data-a="status" data-id="${o.id}" data-s="menunggu">Tolak bukti</button>` : ""}</div></div>`;
 }
 function drawOrders() {
   const el = $("#ords"); if (!el) return;
-  const n = s => O.filter(o => s.includes(o.status)).length, need = n(["baru"]);
+  const n = s => O.filter(o => s.includes(o.status)).length, need = n(["baru"]), ver = n(["verifikasi"]);
   const f = FILTERS.find(x => x[0] === flt) || FILTERS[0], list = O.filter(o => f[2].includes(o.status));
-  el.innerHTML = (need ? `<div class="alert"><b>${need} pesanan perlu diproses.</b> Pembeli sudah membayar dan mengisi alamat.</div>` : "") +
+  el.innerHTML = (ver ? `<div class="alert"><b>${ver} pembayaran perlu dikonfirmasi.</b> Pembeli sudah mengunggah bukti pembayaran. <button class="btn sm" style="margin-left:8px;background:var(--bg);color:var(--ink)" data-a="flt" data-f="verif">Periksa</button></div>` : "") + (need ? `<div class="alert"><b>${need} pesanan perlu diproses.</b> Pembeli sudah membayar dan mengisi alamat.</div>` : "") +
   `<div class="card"><h3 style="margin-bottom:10px">Pesanan</h3><div class="chips">${FILTERS.map(x => `<button class="chip" data-a="flt" data-f="${x[0]}" aria-pressed="${flt === x[0]}">${x[1]} (${n(x[2])})</button>`).join("")}</div>
   ${list.map(o => ordCard(o, true)).join("") || `<p class="muted">Tidak ada pesanan di kategori ini.</p>`}</div>`;
 }
@@ -128,6 +132,32 @@ function viewRiwayat() {
   <label class="muted">Bulan <select class="cell" style="width:auto;margin-left:6px" data-a="hm"><option value="all">Semua bulan</option>${months.map(k => `<option value="${k}" ${hm === k ? "selected" : ""}>${moName(k)}</option>`).join("")}</select></label></div>
   ${list.map(o => ordCard(o, false)).join("") || '<p class="muted">Tidak ada pesanan di bulan ini.</p>'}</div>`;
 }
+function mcard(m) {
+  return `<div class="card pcard"><div class="phead"><b style="flex:1;min-width:120px">${esc(m.name)}</b><span class="badge ${m.active ? "baru" : ""}">${m.active ? "Aktif" : "Nonaktif"}</span>
+  <label class="chk muted"><input type="checkbox" data-a="pmact" data-id="${m.id}" ${m.active ? "checked" : ""}> Aktif di toko</label>
+  ${pmDel === m.id ? `<button class="btn sm del" data-a="pmdel" data-id="${m.id}">Yakin hapus?</button><button class="btn sm" data-a="pmdelx">Batal</button>` : `<button class="btn sm del" data-a="pmdel" data-id="${m.id}">Hapus</button>`}</div>
+  <div class="g2"><label class="field">Jenis<select data-a="pmset" data-f="type" data-id="${m.id}"><option value="bank" ${m.type === "bank" ? "selected" : ""}>Rekening bank</option><option value="ewallet" ${m.type === "ewallet" ? "selected" : ""}>E-wallet</option></select></label>
+  <label class="field">Nama bank / e-wallet<input data-a="pmset" data-f="name" data-id="${m.id}" value="${esc(m.name)}" maxlength="30"></label></div>
+  <div class="g2"><label class="field">Nomor rekening / e-wallet<input data-a="pmset" data-f="number" data-id="${m.id}" value="${esc(m.number)}" maxlength="40" inputmode="numeric"></label>
+  <label class="field">Atas nama<input data-a="pmset" data-f="holder" data-id="${m.id}" value="${esc(m.holder)}" maxlength="60"></label></div></div>`;
+}
+function viewBayar() {
+  const ms = PM.methods, on = ms.filter(m => m.active).length;
+  return `<div class="card"><h3>Tambah rekening / e-wallet</h3><p class="muted">Rekening yang aktif tampil sebagai pilihan pembayaran di toko dan nomornya muncul di halaman bayar pembeli.</p>
+  <form id="pmf"><div class="g2"><label class="field">Jenis<select name="type"><option value="bank">Rekening bank</option><option value="ewallet">E-wallet</option></select></label><label class="field">Nama bank / e-wallet<input name="name" required maxlength="30" placeholder="BCA, BRI, DANA…"></label></div>
+  <div class="g2"><label class="field">Nomor rekening / e-wallet<input name="number" required maxlength="40" inputmode="numeric" placeholder="1234567890"></label><label class="field">Atas nama<input name="holder" required maxlength="60"></label></div>
+  <div class="acts"><button class="btn pri" type="submit">Tambah rekening</button></div></form></div>
+  <h3 style="margin-bottom:10px">Rekening &amp; e-wallet (${ms.length}, ${on} aktif)</h3>
+  ${ms.map(mcard).join("") || '<p class="muted">Belum ada rekening. Tambahkan lewat formulir di atas.</p>'}
+  <div class="card"><h3>QR code toko (QRIS)</h3><p class="muted">Unggah gambar QRIS toko Anda. Pilihan QRIS di toko hanya muncul jika QR sudah diunggah.</p>
+  <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${PM.qr ? `<img class="qrprev" src="/api/image?qr=1&v=${PM.qr}" alt="QR toko">` : '<span class="muted">Belum ada QR code.</span>'}
+  <div class="pbtn"><button class="btn sm" data-a="qr">${PM.qr ? "Ganti QR" : "Unggah QR"}</button>${PM.qr ? '<button class="btn sm del" data-a="qrdel">Hapus QR</button>' : ""}</div></div></div>
+  <div class="card"><h3>Bayar di tempat (COD)</h3><label class="chk"><input type="checkbox" data-a="cod" ${PM.cod ? "checked" : ""}> Aktifkan pilihan bayar di tempat</label></div>`;
+}
+async function payOp(body, ok, quiet) {
+  try { PM = await api("/api/payments", body); if (!quiet) { pmDel = null; drawPanel(); } toast(ok); }
+  catch (e) { toast(e.message); if (quiet) drawPanel(); if (e.status === 401) { logout(); gate("Sesi berakhir, masuk lagi."); } }
+}
 async function op(body, ok) {
   try { P = await api("/api/products", body); delId = null; draw(); toast(ok); return true; }
   catch (e) { toast(e.message); if (e.status === 401) { logout(); gate("Sesi berakhir, masuk lagi."); } return false; }
@@ -142,6 +172,10 @@ document.addEventListener("click", async e => {
   else if (a === "photo") { photoId = +id; $("#pf").click(); }
   else if (a === "photofirst") op({ op: "photofirst", id: +id, n: b.dataset.n }, "Foto utama diganti");
   else if (a === "unphoto") op({ op: "unphoto", id: +id, n: b.dataset.n }, "Foto dihapus");
+  else if (a === "pmdel") { if (pmDel === +id) payOp({ op: "del", id: +id }, "Rekening dihapus"); else { pmDel = +id; drawPanel(); } }
+  else if (a === "pmdelx") { pmDel = null; drawPanel(); }
+  else if (a === "qr") $("#qf").click();
+  else if (a === "qrdel") payOp({ op: "qrdel" }, "QR dihapus");
   else if (a === "tab") { tab = b.dataset.t; try { history.replaceState(null, "", "#" + tab); } catch (x) {} drawTabs(); drawPanel(); }
   else if (a === "flt") { flt = b.dataset.f; drawOrders(); }
   else if (a === "status") {
@@ -151,6 +185,10 @@ document.addEventListener("click", async e => {
 document.addEventListener("change", async e => {
   const t = e.target;
   if (t.dataset.a === "hm") { hm = t.value; drawPanel(); return; }
+  if (t.dataset.a === "pmset") { payOp({ op: "edit", id: +t.dataset.id, [t.dataset.f]: t.value }, "Tersimpan", true); return; }
+  if (t.dataset.a === "pmact") { payOp({ op: "edit", id: +t.dataset.id, active: t.checked }, t.checked ? "Rekening diaktifkan" : "Rekening dinonaktifkan"); return; }
+  if (t.dataset.a === "cod") { payOp({ op: "cod", on: t.checked }, t.checked ? "COD diaktifkan" : "COD dinonaktifkan"); return; }
+  if (t.id === "qf") { const f = t.files[0]; t.value = ""; if (!f) return; try { toast("Mengunggah QR…"); await payOp({ op: "qrphoto", data: await resizePhoto(f, true) }, "QR tersimpan"); } catch (err) { toast(err.message); } return; }
   if (t.id === "pf") {
     const files = [...t.files]; t.value = ""; if (!files.length || !photoId) return;
     for (let k = 0; k < files.length; k++) {
@@ -167,6 +205,7 @@ document.addEventListener("change", async e => {
 document.addEventListener("submit", async e => {
   e.preventDefault();
   if (e.target.id === "lf") { try { sessionStorage.setItem("pw", $("#pw").value); } catch (x) {} refresh(); }
+  if (e.target.id === "pmf") { const d = Object.fromEntries(new FormData(e.target)); await payOp({ op: "add", ...d }, "Rekening ditambahkan"); }
   if (e.target.id === "addf") {
     const d = Object.fromEntries(new FormData(e.target)), files = [...e.target.foto.files]; delete d.foto; d.sizes = {}; SIZES.forEach(s => { d.sizes[s] = d["sz_" + s]; delete d["sz_" + s]; });
     $("#addb").disabled = true;

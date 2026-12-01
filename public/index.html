@@ -17,8 +17,9 @@
 </div></footer>
 <div id="m" hidden></div><div id="toast" hidden></div>
 <script src="shared.js"></script>
+<script src="art.js" defer></script>
 <script>
-let P = [], cart = [], chk = new Set(), co = null, sel = null, user = null, after = null, last = null, MY = [];
+let PM = { methods: [], cod: false, qris: 0 }, P = [], cart = [], chk = new Set(), co = null, sel = null, user = null, after = null, last = null, MY = [];
 const prod = id => P.find(p => p.id === id);
 const sz = (p, s) => (p.sizes && p.sizes[s]) || 0;
 const inCart = (id, s) => cart.filter(c => c.id === id && c.size === s).reduce((a, c) => a + c.qty, 0);
@@ -38,9 +39,22 @@ function count() {
 
 /* ---------- akun ---------- */
 function needLogin(fn, note) { after = fn; drawAuth("login", note || "Masuk atau daftar dulu agar keranjang dan pesanan Anda tersimpan aman di akun Anda."); }
+let artT = null, artI = 0;
+function startArt() {   // foto berganti pelan tiap 3,5 detik; berhenti jika popup ditutup
+  clearInterval(artT); artI = 0;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  artT = setInterval(() => {
+    const imgs = document.querySelectorAll(".artp img");
+    if (!imgs.length || $("#m").hidden) { clearInterval(artT); return; }
+    imgs[artI].classList.remove("on"); artI = (artI + 1) % imgs.length; imgs[artI].classList.add("on");
+    const c = $("#artc"); if (c) c.textContent = ART[artI].cap;
+  }, 3500);
+}
 function drawAuth(mode, note, err) {
-  const reg = mode === "register";
-  modal(`<div style="display:flex;justify-content:space-between"><h2>${reg ? "Buat akun" : "Masuk"}</h2><button class="btn sm" data-a="close" aria-label="Tutup">✕</button></div>
+  const reg = mode === "register", has = typeof ART !== "undefined" && ART.length;
+  const art = has ? `<div class="artp" aria-hidden="true">${ART.map((x, i) => `<img src="${x.src}" alt="" class="${i ? "" : "on"}">`).join("")}<div class="artcap"><b>Rel Pakaian</b><span id="artc">${esc(ART[0].cap)}</span></div></div>` : "";
+  modal(`<div class="authg ${has ? "" : "noart"}">${art}<div class="authf">
+  <div style="display:flex;justify-content:space-between"><h2>${reg ? "Buat akun" : "Masuk"}</h2><button class="btn sm" data-a="close" aria-label="Tutup">✕</button></div>
   ${note ? `<p class="muted">${note}</p>` : ""}
   <form id="authf" data-mode="${mode}">
   ${reg ? `<label class="field">Nama lengkap<input name="nama" required maxlength="60" autocomplete="name"></label>` : ""}
@@ -48,7 +62,8 @@ function drawAuth(mode, note, err) {
   <label class="field">Password${reg ? " (minimal 6 karakter)" : ""}<input name="password" type="password" required minlength="${reg ? 6 : 1}" autocomplete="${reg ? "new-password" : "current-password"}"></label>
   <p class="low" id="aerr" role="alert">${err || ""}</p>
   <div class="acts"><button class="btn pri" type="submit" id="abtn">${reg ? "Daftar" : "Masuk"}</button></div></form>
-  <p class="muted" style="margin-top:14px">${reg ? 'Sudah punya akun? <a href="#" data-a="login">Masuk</a>' : 'Belum punya akun? <a href="#" data-a="register">Daftar</a>'}</p>`);
+  <p class="muted" style="margin-top:14px">${reg ? 'Sudah punya akun? <a href="#" data-a="login">Masuk</a>' : 'Belum punya akun? <a href="#" data-a="register">Daftar</a>'}</p></div></div>`, "auth");
+  if (has) startArt();
 }
 async function doAuth(f) {
   const btn = $("#abtn"); btn.disabled = true;
@@ -59,6 +74,7 @@ async function doAuth(f) {
     const fn = after; after = null; if (fn) fn();
   } catch (e) { btn.disabled = false; $("#aerr").textContent = e.message; }
 }
+async function loadPay() { try { PM = await api("/api/payments"); } catch (e) {} }
 async function loadCart() { try { cart = await api("/api/cart"); } catch (e) { cart = []; } chk = new Set(cart.map(ck)); }
 async function logout() {
   try { await api("/api/auth", { op: "logout" }); } catch (e) {}
@@ -133,19 +149,28 @@ function cartSum() {   // perbarui total & tombol tanpa menggambar ulang keranja
   $("#ckall").checked = s.length === cart.length;
 }
 function drawCheckout() {
-  const pays = ["Transfer BCA", "Transfer Mandiri", "GoPay", "OVO", "QRIS", "Bayar di tempat (COD)"];
+  const opts = [...PM.methods.map(m => ({ v: "m:" + m.id, l: m.type === "bank" ? "Transfer " + m.name : m.name })),
+    ...(PM.qris ? [{ v: "qris", l: "QRIS" }] : []), ...(PM.cod ? [{ v: "cod", l: "Bayar di tempat (COD)" }] : [])];   // dari pengaturan penjual
   modal(`<div style="display:flex;justify-content:space-between"><h2>Pengiriman &amp; pembayaran</h2><button class="btn sm" data-a="close" aria-label="Tutup">✕</button></div>
   <form id="ckf"><label class="field">Nama penerima<input name="nama" required value="${esc(user.nama)}" autocomplete="name"></label>
   <label class="field">Nomor WhatsApp<input name="hp" type="tel" required autocomplete="tel"></label>
   <label class="field">Alamat lengkap<textarea name="alamat" rows="2" required placeholder="Jalan, nomor rumah, RT/RW, kelurahan" autocomplete="street-address"></textarea></label>
   <div class="g2"><label class="field">Kota/Kabupaten<input name="kota" required></label><label class="field">Kode pos<input name="pos" inputmode="numeric" pattern="[0-9]{5}" title="5 digit angka" required></label></div>
-  <span class="lbl">Metode pembayaran</span><div class="pay">${pays.map((x, i) => `<label><input type="radio" name="bayar" value="${x}" ${i ? "" : "checked"}>${x}</label>`).join("")}</div>
+  <span class="lbl">Metode pembayaran</span>${opts.length ? `<div class="pay">${opts.map((x, i) => `<label><input type="radio" name="bayar" value="${x.v}" ${i ? "" : "checked"}>${esc(x.l)}</label>`).join("")}</div>` : '<p class="low">Belum ada metode pembayaran yang aktif. Silakan hubungi penjual.</p>'}
   <span class="lbl">Produk yang dibayar</span>
   ${co.items.map(c => { const p = prod(c.id); return `<div class="line"><span>${esc(p.name)} (${c.size}) ×${c.qty}</span><span>${rp(p.price * c.qty)}</span></div>`; }).join("")}
   <div class="line"><span>Subtotal</span><span>${rp(coSub())}</span></div><div class="line"><span>Ongkos kirim</span><span>${rp(SHIP)}</span></div><div class="line tot"><span>Total</span><span>${rp(coSub() + SHIP)}</span></div>
-  <div class="acts"><button type="button" class="btn" data-a="back">Kembali</button><button class="btn pri" type="submit" id="sbm">Buat pesanan</button></div></form>`, "wide");
+  <div class="acts"><button type="button" class="btn" data-a="back">Kembali</button><button class="btn pri" type="submit" id="sbm" ${opts.length ? "" : "disabled"}>Buat pesanan</button></div></form>`, "wide");
 }
-const HOW = { "Transfer BCA": "Transfer ke BCA 123 456 7890 a.n. Rel Pakaian.", "Transfer Mandiri": "Transfer ke Mandiri 098 765 4321 a.n. Rel Pakaian.", "GoPay": "Kirim ke GoPay 0812-0000-1111 a.n. Rel Pakaian.", "OVO": "Kirim ke OVO 0812-0000-1111 a.n. Rel Pakaian.", "QRIS": "Pindai kode QRIS yang kami kirim lewat WhatsApp.", "Bayar di tempat (COD)": "Siapkan uang pas saat kurir tiba." };
+const LEGACY = { "Transfer BCA": "Transfer ke BCA 123 456 7890 a.n. Rel Pakaian.", "Transfer Mandiri": "Transfer ke Mandiri 098 765 4321 a.n. Rel Pakaian.", "GoPay": "Kirim ke GoPay 0812-0000-1111 a.n. Rel Pakaian.", "OVO": "Kirim ke OVO 0812-0000-1111 a.n. Rel Pakaian.", "QRIS": "Pindai kode QRIS yang kami kirim lewat WhatsApp.", "Bayar di tempat (COD)": "Siapkan uang pas saat kurir tiba." };
+async function copyTxt(t) { try { await navigator.clipboard.writeText(t); toast("Nomor disalin"); } catch (e) { toast("Salin manual: " + t); } }
+function payHow(o) {   // instruksi sesuai rekening yang dipilih saat memesan
+  const p = o.pay;
+  if (!p) return `<p class="muted">${esc(LEGACY[o.bayar] || "Ikuti instruksi pembayaran dari penjual.")}</p>`;
+  if (p.kind === "cod") return '<p class="muted">Siapkan uang pas saat kurir tiba.</p>';
+  if (p.kind === "qris") return PM.qris ? `<p class="muted">Pindai kode QRIS di bawah dengan aplikasi bank atau e-wallet Anda.</p><img class="qrimg" src="/api/image?qr=1&v=${PM.qris}" alt="QRIS toko">` : '<p class="muted">QRIS belum tersedia, silakan hubungi penjual.</p>';
+  return `<p class="muted" style="margin-bottom:0">${p.kind === "bank" ? "Transfer ke rekening" : "Kirim ke e-wallet"} <b>${esc(p.name)}</b>:</p><div class="acc"><div><b class="accn">${esc(p.number)}</b><br><span class="muted">a.n. ${esc(p.holder)}</span></div><button class="btn sm" data-a="copy" data-t="${esc(p.number)}">Salin</button></div>`;
+}
 async function placeOrder(f) {
   const btn = $("#sbm"); btn.disabled = true; btn.textContent = "Memproses…";
   try {
@@ -162,33 +187,42 @@ async function placeOrder(f) {
     if (e.status === 409) await load();
   }
 }
+let proofFile = null;
 function payScreen() {
-  const o = last;
-  modal(`<h2>Selesaikan pembayaran</h2><p>Pesanan <b>${o.id}</b> · Total <b>${rp(o.total)}</b> · ${esc(o.bayar)}</p>
-  <p class="muted">${HOW[o.bayar]}</p><p class="muted">Ini simulasi: tekan tombol di bawah setelah “membayar”. Anda juga bisa membayar nanti lewat menu <b>Pesanan saya</b>.</p>
-  <div class="acts"><button class="btn pri" data-a="paid">Saya sudah bayar</button><button class="btn" data-a="close">Nanti saja</button></div>`);
+  const o = last; proofFile = null;
+  modal(`<div style="display:flex;justify-content:space-between"><h2>Selesaikan pembayaran</h2><button class="btn sm" data-a="close" aria-label="Tutup">✕</button></div>
+  <p>Pesanan <b>${o.id}</b> · Total <b>${rp(o.total)}</b> · ${esc(o.bayar)}</p>
+  ${o.rejected ? '<p class="low">Bukti pembayaran sebelumnya ditolak penjual. Silakan unggah ulang bukti yang jelas.</p>' : ""}
+  ${payHow(o)}
+  <div class="proofbox"><b>Unggah bukti pembayaran</b><p class="muted" style="margin:4px 0 10px">Setelah membayar, foto atau screenshot bukti transfer lalu unggah di sini. Penjual akan memeriksanya dan mengonfirmasi pembayaran Anda.</p>
+  <label class="btn sm" for="pfile" style="display:inline-block">Pilih foto bukti</label><input type="file" id="pfile" accept="image/*" hidden>
+  <img id="pprev" class="proofprev" alt="Pratinjau bukti pembayaran" hidden></div>
+  <div class="acts"><button class="btn pri" data-a="sendproof" id="spb" disabled>Kirim bukti pembayaran</button><button class="btn" data-a="close">Nanti saja</button></div>`);
 }
 function done() {
-  const o = last, cod = o.bayar.includes("COD");
+  const o = last, cod = o.pay ? o.pay.kind === "cod" : o.bayar.includes("COD");
   modal(`<h2>Pesanan diterima</h2><p>Nomor pesanan <b>${o.id}</b>. Total <b>${rp(o.total)}</b>.</p>
-  <p class="muted">${cod ? "Siapkan uang pas saat kurir tiba." : "Pembayaran tercatat."} Penjual akan segera memproses pesanan Anda.</p>
+  <p class="muted">${cod ? "Siapkan uang pas saat kurir tiba. Penjual akan segera memproses pesanan Anda." : "Bukti pembayaran terkirim. Penjual akan memeriksanya dan mengonfirmasi pembayaran Anda, lalu pesanan diproses."}</p>
   <div class="line"><span>Dikirim ke</span><span style="text-align:right">${esc(o.nama)}<br>${esc(o.alamat)}, ${esc(o.kota)} ${esc(o.pos)}</span></div>
   <div class="acts"><button class="btn pri" data-a="orders">Lihat pesanan saya</button><button class="btn" data-a="close">Kembali belanja</button></div>`);
 }
 
 /* ---------- pesanan saya ---------- */
-const ST = { menunggu: [0, "Belum dibayar", "Selesaikan pembayaran agar pesanan diproses."], baru: [1, "Proses pengiriman", "Pembayaran diterima, menunggu diproses penjual."],
-  diproses: [1, "Proses pengiriman", "Pesanan sedang dikemas."], dikirim: [1, "Proses pengiriman", "Pesanan dalam perjalanan."], selesai: [2, "Selesai", "Pesanan telah selesai."] };
+const ST = { menunggu: [0, "Belum dibayar", "Selesaikan pembayaran lalu unggah bukti pembayaran."], verifikasi: [0, "Menunggu konfirmasi", "Bukti pembayaran terkirim, menunggu konfirmasi penjual."],
+  baru: [1, "Proses pengiriman", "Pembayaran dikonfirmasi, menunggu diproses penjual."], diproses: [1, "Proses pengiriman", "Pesanan sedang dikemas."],
+  dikirim: [1, "Proses pengiriman", "Pesanan dalam perjalanan."], selesai: [2, "Selesai", "Pesanan telah selesai."] };
 const STEPS = ["Belum dibayar", "Proses pengiriman", "Selesai"];
 function ordHtml() {
   if (!MY.length) return '<p class="muted">Belum ada pesanan. Pilih pakaian dari rel untuk mulai berbelanja.</p>';
-  return MY.map(o => { const [n, label, note] = ST[o.status] || ST.menunggu; return `<div class="ordc">
-  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b>${o.id}</b><br><span class="muted">${new Date(o.date).toLocaleString("id-ID")}</span></div><span class="badge ${n === 1 ? "baru" : ""}">${label}</span></div>
+  return MY.map(o => { const [n, label, note0] = ST[o.status] || ST.menunggu, note = o.status === "menunggu" && o.rejected ? "Bukti pembayaran ditolak penjual. Silakan unggah ulang bukti yang jelas." : note0; return `<div class="ordc">
+  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b>${o.id}</b><br><span class="muted">${new Date(o.date).toLocaleString("id-ID")}</span></div><span class="badge ${o.status === "verifikasi" ? "verifikasi" : n === 1 ? "baru" : ""}">${label}</span></div>
   <div class="stps">${STEPS.map((t, i) => `<span class="stp ${i <= n ? "on" : ""}">${t}</span>`).join("")}</div>
   <div class="muted" style="margin-bottom:8px">${note}</div>
   <div>${o.items.map(i => `${esc(i.name)} (${i.size}) ×${i.qty}`).join("<br>")}</div>
   <div class="line" style="margin-top:8px"><span class="muted">${esc(o.nama)}, ${esc(o.alamat)}, ${esc(o.kota)} ${esc(o.pos)}<br>${esc(o.bayar)}</span><b>${rp(o.total)}</b></div>
-  ${o.status === "menunggu" ? `<button class="btn pri sm" data-a="payorder" data-id="${o.id}">Bayar sekarang</button>` : ""}</div>`; }).join("");
+  ${o.proof ? `<div style="display:flex;gap:10px;align-items:center;margin-top:8px"><a href="/api/image?proof=${o.proof.k}&v=${o.proof.v}" target="_blank" rel="noopener"><img class="proofth" src="/api/image?proof=${o.proof.k}&v=${o.proof.v}" alt="Bukti pembayaran ${o.id}"></a><span class="muted">Bukti pembayaran Anda</span></div>` : ""}
+  ${o.status === "menunggu" ? `<button class="btn pri sm" data-a="payorder" data-id="${o.id}" style="margin-top:8px">${o.rejected ? "Unggah ulang bukti" : "Bayar & unggah bukti"}</button>` : ""}
+  ${o.status === "verifikasi" ? `<button class="btn sm" data-a="payorder" data-id="${o.id}" style="margin-top:8px">Ganti bukti</button>` : ""}</div>`; }).join("");
 }
 async function showOrders() {
   if (!user) { needLogin(showOrders, "Masuk untuk melihat pesanan Anda."); return; }
@@ -211,7 +245,7 @@ document.addEventListener("click", e => {
   else if (a === "buynow") {   // beli langsung: hanya produk ini, keranjang tidak ikut
     if (!user) { needLogin(drawDetail, "Masuk atau daftar dulu untuk membeli produk ini."); return; }
     const p = prod(sel.id); if (sel.qty > sz(p, sel.size)) { toast("Stok ukuran ini tidak cukup"); return; }
-    co = { items: [{ id: sel.id, size: sel.size, qty: sel.qty }], now: true }; drawCheckout();
+    co = { items: [{ id: sel.id, size: sel.size, qty: sel.qty }], now: true }; loadPay().then(drawCheckout);
   }
   else if (a === "cart") user ? drawCart() : needLogin(drawCart, "Masuk untuk melihat keranjang Anda.");
   else if (a === "cq") {
@@ -223,16 +257,28 @@ document.addEventListener("click", e => {
   else if (a === "cdel") { chk.delete(ck(cart[i])); cart.splice(i, 1); count(); persist(); drawCart(); }
   else if (a === "checkout") {   // bayar hanya yang dicentang
     const s = selItems(); if (!s.length) { toast("Centang minimal satu produk"); return; }
-    co = { items: s.map(c => ({ id: c.id, size: c.size, qty: c.qty })), now: false }; drawCheckout();
+    co = { items: s.map(c => ({ id: c.id, size: c.size, qty: c.qty })), now: false }; loadPay().then(drawCheckout);
   }
   else if (a === "ck") { b.checked ? chk.add(b.dataset.k) : chk.delete(b.dataset.k); cartSum(); }
   else if (a === "ckall") { chk = b.checked ? new Set(cart.map(ck)) : new Set(); document.querySelectorAll('[data-a="ck"]').forEach(x => x.checked = b.checked); cartSum(); }
+  else if (a === "copy") copyTxt(b.dataset.t.replace(/[^0-9+]/g, ""));
   else if (a === "back") co && co.now ? drawDetail() : drawCart();
   else if (a === "login" || a === "register") drawAuth(a);
   else if (a === "logout") logout();
   else if (a === "orders") showOrders();
   else if (a === "payorder") { last = MY.find(x => x.id === b.dataset.id); if (last) payScreen(); }
-  else if (a === "paid") { b.disabled = true; api("/api/orders", { op: "paid", id: last.id }).then(() => { last.status = "baru"; done(); }).catch(err => { b.disabled = false; toast(err.message); }); }
+  else if (a === "sendproof") {   // kirim bukti pembayaran ke penjual
+    if (!proofFile) { toast("Pilih foto bukti dulu"); return; }
+    b.disabled = true; b.textContent = "Mengirim…";
+    resizePhoto(proofFile, false, 1100).then(d => api("/api/orders", { op: "proof", id: last.id, data: d }))
+      .then(() => { last.status = "verifikasi"; last.rejected = false; proofFile = null; done(); })
+      .catch(err => { b.disabled = false; b.textContent = "Kirim bukti pembayaran"; toast(err.message); });
+  }
+});
+document.addEventListener("change", e => {   // pratinjau foto bukti
+  if (e.target.id !== "pfile") return;
+  const f = e.target.files[0]; if (!f) return;
+  proofFile = f; const im = $("#pprev"); im.src = URL.createObjectURL(f); im.hidden = false; $("#spb").disabled = false;
 });
 document.addEventListener("submit", e => {
   e.preventDefault();
@@ -255,7 +301,7 @@ document.addEventListener("pointerout", e => {
   const it = e.target.closest && e.target.closest(".item");
   if (it && !it.contains(e.relatedTarget)) it.querySelector(".pic").style.transform = "";
 });
-(async () => { await restore(); await load(); })();
+(async () => { await restore(); await Promise.all([load(), loadPay()]); })();
 // stok diperbarui tiap 30 detik; status pesanan tiap 15 detik saat daftar pesanan sedang dibuka
 setInterval(async () => { if (!$("#m").hidden) return; try { P = await api("/api/products"); render(); } catch (e) {} }, 30000);
 setInterval(async () => { const l = $("#ordlist"); if (!user || !l || $("#m").hidden) return; try { MY = await api("/api/orders?mine=1"); l.innerHTML = ordHtml(); } catch (e) {} }, 15000);

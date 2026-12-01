@@ -43,14 +43,16 @@ async function api(path, body) {
   return d;
 }
 
-function resizePhoto(file) {   // kecilkan foto di browser agar ringan (maks 700px, JPEG)
+function resizePhoto(file, png, max) {   // kecilkan foto di browser agar ringan (maks 700px, JPEG)
   return new Promise((ok, no) => {
     const im = new Image(), u = URL.createObjectURL(file);
     im.onload = () => {
-      const k = Math.min(1, 700 / Math.max(im.width, im.height)), c = document.createElement("canvas");
+      const k = Math.min(1, (max || (png ? 900 : 700)) / Math.max(im.width, im.height)), c = document.createElement("canvas");
       c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(u); ok(c.toDataURL("image/jpeg", .8));
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(u);
+      let d = png ? c.toDataURL("image/png") : ""; if (!d || d.length > 550000) d = c.toDataURL("image/jpeg", png ? .9 : .8); if (d.length > 650000) d = c.toDataURL("image/jpeg", .6);
+      ok(d);
     };
     im.onerror = () => no(new Error("File bukan gambar"));
     im.src = u;
