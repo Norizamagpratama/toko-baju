@@ -17,8 +17,9 @@
 <script>
 const LABEL = { menunggu: "Menunggu pembayaran", baru: "Perlu diproses", diproses: "Sedang diproses", dikirim: "Dikirim", selesai: "Selesai" };
 const NEXT = { menunggu: ["baru", "Konfirmasi pembayaran"], baru: ["diproses", "Proses pesanan"], diproses: ["dikirim", "Tandai dikirim"], dikirim: ["selesai", "Tandai selesai"] };
-const FILTERS = [["baru", "Perlu diproses", ["baru"]], ["menunggu", "Menunggu bayar", ["menunggu"]], ["jalan", "Diproses / dikirim", ["diproses", "dikirim"]], ["selesai", "Selesai", ["selesai"]], ["semua", "Semua", null]];
+const FILTERS = [["baru", "Perlu diproses", ["baru"]], ["menunggu", "Menunggu bayar", ["menunggu"]], ["jalan", "Diproses / dikirim", ["diproses", "dikirim"]], ["selesai", "Selesai", ["selesai"]]];
 const sz = (p, s) => (p.sizes && p.sizes[s]) || 0;
+let tab = ["produk", "pesanan", "riwayat"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "pesanan", hm = "all";
 let P = [], O = [], delId = null, photoId = null, flt = "baru", timer = null;
 const logged = () => { try { return !!sessionStorage.getItem("pw"); } catch (e) { return false; } };
 const logout = () => { try { sessionStorage.removeItem("pw"); } catch (x) {} clearInterval(timer); };
@@ -39,7 +40,7 @@ async function refresh() {
     else $("#app").innerHTML = `<p class="low wrap">${esc(e.message)}</p>`;
   }
 }
-async function pollOrders() { try { [O, P] = await Promise.all([api("/api/orders"), api("/api/products")]); drawOrders(); syncStock(); } catch (e) {} }
+async function pollOrders() { try { [O, P] = await Promise.all([api("/api/orders"), api("/api/products")]); drawTabs(); if (tab === "pesanan") drawOrders(); else if (tab === "riwayat") drawPanel(); else syncStock(); } catch (e) {} }
 
 function pcard(p) {
   const ph = p.photos || [];
@@ -53,10 +54,22 @@ function pcard(p) {
   <div><span class="lbl">Stok per ukuran</span><div class="sizes">${SIZES.map(s => `<label class="sz">${s}<input class="cell" type="number" min="0" step="1" value="${sz(p, s)}" data-a="size" data-s="${s}" data-id="${p.id}" aria-label="Stok ${esc(p.name)} ukuran ${s}"></label>`).join("")}</div></div></div>
   <label class="field">Deskripsi produk<textarea class="cell" rows="2" maxlength="400" data-a="desc" data-id="${p.id}" placeholder="Bahan, potongan, perawatan…">${esc(p.desc || "")}</textarea></label></div>`;
 }
+const TABS = [["produk", "Tambah produk"], ["pesanan", "Pesanan"], ["riwayat", "Riwayat pesanan"]];
 function draw() {
-  $("#app").innerHTML = `<div class="wrap"><div class="hero" style="text-align:left"><h1>Kelola toko</h1><p>Perubahan harga, stok per ukuran, deskripsi, dan foto tersimpan otomatis dan langsung terlihat oleh pembeli. Stok berkurang otomatis saat ada yang membeli.</p></div>
-  <div id="ords" style="margin-top:20px"></div>
-  <form class="card" id="addf"><h3>Tambah produk</h3>
+  $("#app").innerHTML = `<div class="wrap"><div class="hero" style="text-align:left"><h1>Kelola toko</h1><p>Stok berkurang otomatis saat ada yang membeli, dan semua perubahan langsung terlihat oleh pembeli.</p></div>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Menu penjual"></nav><div id="panel"></div></div>`;
+  drawTabs(); drawPanel();
+}
+function drawTabs() {
+  const need = O.filter(o => o.status === "baru").length;
+  $("#tabs").innerHTML = TABS.map(([k, l]) => `<button class="tab" role="tab" aria-selected="${tab === k}" data-a="tab" data-t="${k}">${l}${k === "pesanan" && need ? `<span class="cnt">${need}</span>` : ""}</button>`).join("");
+}
+function drawPanel() {
+  $("#panel").innerHTML = tab === "produk" ? viewProduk() : tab === "pesanan" ? '<div id="ords"></div>' : viewRiwayat();
+  if (tab === "pesanan") drawOrders();
+}
+function viewProduk() {
+  return `<form class="card" id="addf"><h3>Tambah produk</h3>
   <div class="g2"><label class="field">Nama produk<input name="name" required maxlength="60"></label><label class="field">Jenis<select name="type"><option value="kaos">Kaos</option><option value="long">Lengan panjang</option><option value="sweater">Sweater</option><option value="hoodie">Hoodie</option></select></label></div>
   <label class="field">Harga (Rp)<input name="price" type="number" min="0" step="1000" required></label>
   <span class="lbl">Stok per ukuran (isi 0 jika ukuran tidak tersedia)</span><div class="sizes">${SIZES.map(s => `<label class="sz">${s}<input class="cell" name="sz_${s}" type="number" min="0" step="1" value="0" required></label>`).join("")}</div>
@@ -64,8 +77,7 @@ function draw() {
   <div class="g2"><label class="field">Foto produk (opsional, boleh pilih beberapa)<input name="foto" type="file" accept="image/*" multiple></label><label class="field">Warna &amp; motif (dipakai jika tanpa foto)<span style="display:flex;gap:8px"><input name="color" type="color" value="#6b7f9e" style="height:38px;padding:3px;width:60px"><select name="stripe"><option value="">Polos</option><option value="1">Garis</option></select></span></label></div>
   <div class="acts"><button class="btn pri" type="submit" id="addb">Tambah produk</button></div></form>
   <h3 style="margin-bottom:10px">Produk (${P.length})</h3>
-  ${P.map(pcard).join("") || '<p class="muted">Belum ada produk. Tambahkan lewat formulir di atas.</p>'}</div>`;
-  drawOrders();
+  ${P.map(pcard).join("") || '<p class="muted">Belum ada produk. Tambahkan lewat formulir di atas.</p>'}`;
 }
 function syncStock() {   // perbarui angka stok tanpa mengganggu kolom yang sedang diketik
   P.forEach(p => {
@@ -73,18 +85,46 @@ function syncStock() {   // perbarui angka stok tanpa mengganggu kolom yang seda
     const t = $("#tot" + p.id); if (t) { t.textContent = p.stock; t.className = p.stock <= 5 ? "low" : ""; }
   });
 }
-function drawOrders() {
-  const el = $("#ords"); if (!el) return;
-  const n = s => O.filter(o => s.includes(o.status)).length, need = n(["baru"]);
-  const f = FILTERS.find(x => x[0] === flt), list = f[2] ? O.filter(o => f[2].includes(o.status)) : O;
-  el.innerHTML = (need ? `<div class="alert"><b>${need} pesanan perlu diproses.</b> Pembeli sudah membayar dan mengisi alamat.</div>` : "") +
-  `<div class="card"><h3 style="margin-bottom:10px">Pesanan masuk</h3><div class="chips">${FILTERS.map(x => `<button class="chip" data-a="flt" data-f="${x[0]}" aria-pressed="${flt === x[0]}">${x[1]} (${x[2] ? n(x[2]) : O.length})</button>`).join("")}</div>
-  ${list.map(o => { const nx = NEXT[o.status]; return `<div class="ord"><div style="flex:1;min-width:220px"><b>${o.id}</b> <span class="badge ${o.status}">${LABEL[o.status] || o.status}</span><br>
+function ordCard(o, act) {
+  const nx = NEXT[o.status];
+  return `<div class="ord"><div style="flex:1;min-width:220px"><b>${o.id}</b> <span class="badge ${o.status}">${LABEL[o.status] || o.status}</span><br>
   <span>${esc(o.nama)}</span> <span class="muted">· WhatsApp ${esc(o.hp)} · akun ${esc(o.email || "-")}</span><br>
   <span class="muted">${o.items.map(i => `${esc(i.name)} (${i.size}) ×${i.qty}`).join(", ")}</span><br>
   <span class="muted">Alamat: ${esc(o.alamat)}, ${esc(o.kota)} ${esc(o.pos)}</span><br>
-  <span class="muted">Bayar: ${esc(o.bayar)} · ${new Date(o.date).toLocaleString("id-ID")}</span></div>
-  <div style="text-align:right"><b>${rp(o.total)}</b>${nx ? `<br><button class="btn sm pri" style="margin-top:8px" data-a="status" data-id="${o.id}" data-s="${nx[0]}">${nx[1]}</button>` : ""}</div></div>`; }).join("") || `<p class="muted">Tidak ada pesanan di kategori ini.</p>`}</div>`;
+  <span class="muted">Bayar: ${esc(o.bayar)} · Dipesan ${new Date(o.date).toLocaleString("id-ID")}${o.doneAt ? " · Selesai " + new Date(o.doneAt).toLocaleString("id-ID") : ""}</span></div>
+  <div style="text-align:right"><b>${rp(o.total)}</b>${act && nx ? `<br><button class="btn sm pri" style="margin-top:8px" data-a="status" data-id="${o.id}" data-s="${nx[0]}">${nx[1]}</button>` : ""}</div></div>`;
+}
+function drawOrders() {
+  const el = $("#ords"); if (!el) return;
+  const n = s => O.filter(o => s.includes(o.status)).length, need = n(["baru"]);
+  const f = FILTERS.find(x => x[0] === flt) || FILTERS[0], list = O.filter(o => f[2].includes(o.status));
+  el.innerHTML = (need ? `<div class="alert"><b>${need} pesanan perlu diproses.</b> Pembeli sudah membayar dan mengisi alamat.</div>` : "") +
+  `<div class="card"><h3 style="margin-bottom:10px">Pesanan</h3><div class="chips">${FILTERS.map(x => `<button class="chip" data-a="flt" data-f="${x[0]}" aria-pressed="${flt === x[0]}">${x[1]} (${n(x[2])})</button>`).join("")}</div>
+  ${list.map(o => ordCard(o, true)).join("") || `<p class="muted">Tidak ada pesanan di kategori ini.</p>`}</div>`;
+}
+/* ---- riwayat: rekap per bulan (pesanan selesai dihitung pada bulan diselesaikan) ---- */
+const moKey = d => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0"); };
+const moName = k => new Date(+k.slice(0, 4), +k.slice(5) - 1, 1).toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+const orderMonth = o => moKey(o.status === "selesai" ? (o.doneAt || o.date) : o.date);
+function viewRiwayat() {
+  if (!O.length) return '<div class="card"><h3>Riwayat pesanan</h3><p class="muted">Belum ada pesanan. Rekap pendapatan akan muncul setelah ada pesanan yang diselesaikan.</p></div>';
+  const done = O.filter(o => o.status === "selesai"), rev = done.reduce((a, o) => a + o.total, 0);
+  const months = [...new Set(O.map(orderMonth))].sort().reverse();
+  const rows = months.map(k => { const d = done.filter(o => orderMonth(o) === k); return { k, n: d.length, r: d.reduce((a, o) => a + o.total, 0) }; });
+  const max = Math.max(1, ...rows.map(r => r.r));
+  if (hm !== "all" && !months.includes(hm)) hm = "all";
+  const list = O.filter(o => hm === "all" || orderMonth(o) === hm);
+  return `<div class="stats"><div class="stat"><span class="muted">Pesanan selesai</span><b>${done.length}</b></div>
+  <div class="stat"><span class="muted">Total pendapatan</span><b>${rp(rev)}</b></div>
+  <div class="stat"><span class="muted">Rata-rata per pesanan</span><b>${rp(done.length ? Math.round(rev / done.length) : 0)}</b></div></div>
+  <h3 style="margin-bottom:8px">Ringkasan per bulan</h3>
+  <div class="scroll"><table class="tbl" style="min-width:520px"><thead><tr><th>Bulan</th><th>Pesanan selesai</th><th>Pendapatan</th><th style="width:30%"></th></tr></thead><tbody>
+  ${rows.map(r => `<tr><td>${moName(r.k)}</td><td>${r.n}</td><td><b>${rp(r.r)}</b></td><td><div class="bar" style="width:${Math.round(r.r / max * 100)}%"></div></td></tr>`).join("")}
+  </tbody><tfoot><tr><td><b>Total</b></td><td><b>${done.length}</b></td><td><b>${rp(rev)}</b></td><td></td></tr></tfoot></table></div>
+  <p class="muted" style="margin:8px 0 22px">Pendapatan = total pembayaran pesanan berstatus selesai (termasuk ongkos kirim).</p>
+  <div class="card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h3>Semua pesanan (${list.length})</h3>
+  <label class="muted">Bulan <select class="cell" style="width:auto;margin-left:6px" data-a="hm"><option value="all">Semua bulan</option>${months.map(k => `<option value="${k}" ${hm === k ? "selected" : ""}>${moName(k)}</option>`).join("")}</select></label></div>
+  ${list.map(o => ordCard(o, false)).join("") || '<p class="muted">Tidak ada pesanan di bulan ini.</p>'}</div>`;
 }
 async function op(body, ok) {
   try { P = await api("/api/products", body); delId = null; draw(); toast(ok); return true; }
@@ -100,13 +140,15 @@ document.addEventListener("click", async e => {
   else if (a === "photo") { photoId = +id; $("#pf").click(); }
   else if (a === "photofirst") op({ op: "photofirst", id: +id, n: b.dataset.n }, "Foto utama diganti");
   else if (a === "unphoto") op({ op: "unphoto", id: +id, n: b.dataset.n }, "Foto dihapus");
+  else if (a === "tab") { tab = b.dataset.t; try { history.replaceState(null, "", "#" + tab); } catch (x) {} drawTabs(); drawPanel(); }
   else if (a === "flt") { flt = b.dataset.f; drawOrders(); }
   else if (a === "status") {
-    try { O = await api("/api/orders", { op: "status", id, status: b.dataset.s }); drawOrders(); toast("Status diperbarui"); } catch (err) { toast(err.message); }
+    try { O = await api("/api/orders", { op: "status", id, status: b.dataset.s }); drawTabs(); drawOrders(); toast("Status diperbarui"); } catch (err) { toast(err.message); }
   }
 });
 document.addEventListener("change", async e => {
   const t = e.target;
+  if (t.dataset.a === "hm") { hm = t.value; drawPanel(); return; }
   if (t.id === "pf") {
     const files = [...t.files]; t.value = ""; if (!files.length || !photoId) return;
     for (let k = 0; k < files.length; k++) {

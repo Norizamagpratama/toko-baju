@@ -18,11 +18,14 @@
 <div id="m" hidden></div><div id="toast" hidden></div>
 <script src="shared.js"></script>
 <script>
-let P = [], cart = [], sel = null, user = null, after = null, last = null, MY = [];
+let P = [], cart = [], chk = new Set(), co = null, sel = null, user = null, after = null, last = null, MY = [];
 const prod = id => P.find(p => p.id === id);
 const sz = (p, s) => (p.sizes && p.sizes[s]) || 0;
 const inCart = (id, s) => cart.filter(c => c.id === id && c.size === s).reduce((a, c) => a + c.qty, 0);
-const sub = () => cart.reduce((a, c) => a + (prod(c.id)?.price || 0) * c.qty, 0);
+const ck = c => c.id + "|" + c.size;                      // kunci item keranjang
+const selItems = () => cart.filter(c => chk.has(ck(c)));   // item yang dicentang untuk dibayar
+const selTotal = () => selItems().reduce((a, c) => a + (prod(c.id)?.price || 0) * c.qty, 0);
+const coSub = () => co.items.reduce((a, c) => a + (prod(c.id)?.price || 0) * c.qty, 0);
 const lsDel = () => { try { localStorage.removeItem("tk"); } catch (e) {} };
 const persist = () => { if (user) api("/api/cart", { items: cart }).catch(() => {}); };
 
@@ -56,10 +59,10 @@ async function doAuth(f) {
     const fn = after; after = null; if (fn) fn();
   } catch (e) { btn.disabled = false; $("#aerr").textContent = e.message; }
 }
-async function loadCart() { try { cart = await api("/api/cart"); } catch (e) { cart = []; } }
+async function loadCart() { try { cart = await api("/api/cart"); } catch (e) { cart = []; } chk = new Set(cart.map(ck)); }
 async function logout() {
   try { await api("/api/auth", { op: "logout" }); } catch (e) {}
-  lsDel(); user = null; cart = []; closeM(); count(); toast("Anda sudah keluar");
+  lsDel(); user = null; cart = []; chk.clear(); closeM(); count(); toast("Anda sudah keluar");
 }
 async function restore() {
   let tk = null; try { tk = localStorage.getItem("tk"); } catch (e) {}
@@ -82,15 +85,15 @@ function render() {
 /* ---------- detail produk (3/4 layar) ---------- */
 const dots = (n, i) => n > 1 ? Array.from({ length: n }, (_, k) => `<span class="dot ${k === i ? "on" : ""}"></span>`).join("") : "";
 function drawDetail() {
-  const p = prod(sel.id), left = sz(p, sel.size) - inCart(p.id, sel.size), n = slideCount(p);
+  const p = prod(sel.id), st = sz(p, sel.size), left = st - inCart(p.id, sel.size), n = slideCount(p);
   modal(`<div class="row"><div class="pv"><div class="stw">${n > 1 ? `<button class="arw l" data-a="go" data-d="-1" aria-label="Foto sebelumnya">‹</button>` : ""}<div class="stage" id="stage">${garment(p, sel.i)}</div>${n > 1 ? `<button class="arw r" data-a="go" data-d="1" aria-label="Foto berikutnya">›</button>` : ""}</div><div class="dots" id="dots">${dots(n, sel.i)}</div></div>
   <div class="info"><div style="display:flex;justify-content:space-between;gap:10px"><h2>${esc(p.name)}</h2><button class="btn sm" data-a="close" aria-label="Tutup">✕</button></div>
   <div class="price">${rp(p.price)}</div><p class="muted">${esc(p.desc)}</p>
   <span class="lbl">Ukuran</span><div class="chips">${SIZES.map(s => { const c = sz(p, s); return `<button class="chip" data-a="size" data-s="${s}" aria-pressed="${sel.size === s}" ${c < 1 ? "disabled" : ""} style="${c < 1 ? "opacity:.4;text-decoration:line-through;cursor:not-allowed" : ""}" title="${c < 1 ? "Stok habis" : "Tersedia " + c}">${s}</button>`; }).join("")}</div>
-  <span class="lbl">Jumlah · ukuran ${sel.size} tersedia ${Math.max(0, left)}</span>
+  <span class="lbl">Jumlah · ukuran ${sel.size} tersedia ${st}${inCart(p.id, sel.size) ? ` · ${inCart(p.id, sel.size)} sudah di keranjang` : ""}</span>
   <div class="step"><button data-a="qty" data-d="-1" aria-label="Kurangi">−</button><span>${sel.qty}</span><button data-a="qty" data-d="1" aria-label="Tambah">+</button></div>
-  <div class="acts"><button class="btn" data-a="add" ${left < 1 ? "disabled" : ""}>Tambah ke keranjang</button><button class="btn pri" data-a="buynow" ${left < 1 ? "disabled" : ""}>Beli sekarang</button></div>
-  ${left < 1 ? '<p class="low">Stok ukuran ini habis atau semuanya sudah ada di keranjang.</p>' : ""}</div></div>`, "big");
+  <div class="acts"><button class="btn" data-a="add" ${left < 1 ? "disabled" : ""}>Tambah ke keranjang</button><button class="btn pri" data-a="buynow" ${st < 1 ? "disabled" : ""}>Beli sekarang</button></div>
+  ${st < 1 ? '<p class="low">Stok ukuran ini habis.</p>' : left < 1 ? '<p class="low">Semua stok ukuran ini sudah ada di keranjang Anda.</p>' : ""}</div></div>`, "big");
 }
 function go(d) {   // geser ke foto berikutnya/sebelumnya
   const p = prod(sel.id), n = slideCount(p), st = $("#stage"); if (n < 2 || !st) return;
@@ -104,18 +107,30 @@ function addSel() {
   if (sel.qty > sz(p, sel.size) - inCart(p.id, sel.size)) { toast("Stok ukuran ini tidak cukup"); return false; }
   const e = cart.find(c => c.id === sel.id && c.size === sel.size);
   e ? e.qty += sel.qty : cart.push({ id: sel.id, size: sel.size, qty: sel.qty });
-  count(); persist(); return true;
+  chk.add(ck({ id: sel.id, size: sel.size })); count(); persist(); return true;
 }
 
 /* ---------- keranjang & checkout ---------- */
 function drawCart() {
   cart = cart.filter(c => prod(c.id));
+  chk = new Set([...chk].filter(k => cart.some(c => ck(c) === k)));
   if (!cart.length) { modal(`<h2>Keranjang</h2><p class="muted">Keranjang masih kosong. Pilih pakaian dari rel untuk mulai.</p><div class="acts"><button class="btn" data-a="close">Lanjut belanja</button></div>`); return; }
   modal(`<div style="display:flex;justify-content:space-between"><h2>Keranjang</h2><button class="btn sm" data-a="close" aria-label="Tutup">✕</button></div>
-  ${cart.map((c, i) => { const p = prod(c.id); return `<div class="line"><div>${esc(p.name)}<br><span class="muted">Ukuran ${c.size} · ${rp(p.price)}</span></div>
+  <p class="muted" style="margin:4px 0 0">Centang produk yang ingin dibayar. Yang tidak dicentang tetap tersimpan di keranjang.</p>
+  <label class="ckrow"><input type="checkbox" id="ckall" data-a="ckall"> Pilih semua (${cart.length})</label>
+  ${cart.map((c, i) => { const p = prod(c.id); return `<div class="line cl"><input type="checkbox" data-a="ck" data-k="${ck(c)}" ${chk.has(ck(c)) ? "checked" : ""} aria-label="Pilih ${esc(p.name)} ukuran ${c.size}">
+  <div style="flex:1;min-width:0">${esc(p.name)}<br><span class="muted">Ukuran ${c.size} · ${rp(p.price)}</span></div>
   <div style="text-align:right"><div class="step"><button data-a="cq" data-i="${i}" data-d="-1" aria-label="Kurangi">−</button><span>${c.qty}</span><button data-a="cq" data-i="${i}" data-d="1" aria-label="Tambah">+</button></div><br><button class="btn sm del" data-a="cdel" data-i="${i}" style="margin-top:6px">Hapus</button></div></div>`; }).join("")}
-  <div class="line tot"><span>Subtotal</span><span>${rp(sub())}</span></div>
-  <div class="acts"><button class="btn pri" data-a="checkout">Lanjut ke pembayaran</button></div>`);
+  <div class="line tot"><span>Total dipilih</span><span id="csum"></span></div>
+  <div class="acts"><button class="btn pri" id="cbtn" data-a="checkout">Bayar</button></div>`);
+  cartSum();
+}
+function cartSum() {   // perbarui total & tombol tanpa menggambar ulang keranjang
+  const el = $("#csum"); if (!el) return;
+  const s = selItems(), pcs = s.reduce((a, c) => a + c.qty, 0);
+  el.textContent = rp(selTotal());
+  $("#cbtn").disabled = !s.length; $("#cbtn").textContent = s.length ? `Bayar (${pcs} barang)` : "Pilih produk dulu";
+  $("#ckall").checked = s.length === cart.length;
 }
 function drawCheckout() {
   const pays = ["Transfer BCA", "Transfer Mandiri", "GoPay", "OVO", "QRIS", "Bayar di tempat (COD)"];
@@ -125,15 +140,21 @@ function drawCheckout() {
   <label class="field">Alamat lengkap<textarea name="alamat" rows="2" required placeholder="Jalan, nomor rumah, RT/RW, kelurahan" autocomplete="street-address"></textarea></label>
   <div class="g2"><label class="field">Kota/Kabupaten<input name="kota" required></label><label class="field">Kode pos<input name="pos" inputmode="numeric" pattern="[0-9]{5}" title="5 digit angka" required></label></div>
   <span class="lbl">Metode pembayaran</span><div class="pay">${pays.map((x, i) => `<label><input type="radio" name="bayar" value="${x}" ${i ? "" : "checked"}>${x}</label>`).join("")}</div>
-  <div style="margin-top:14px"><div class="line"><span>Subtotal</span><span>${rp(sub())}</span></div><div class="line"><span>Ongkos kirim</span><span>${rp(SHIP)}</span></div><div class="line tot"><span>Total</span><span>${rp(sub() + SHIP)}</span></div></div>
-  <div class="acts"><button type="button" class="btn" data-a="cart">Kembali</button><button class="btn pri" type="submit" id="sbm">Buat pesanan</button></div></form>`, "wide");
+  <span class="lbl">Produk yang dibayar</span>
+  ${co.items.map(c => { const p = prod(c.id); return `<div class="line"><span>${esc(p.name)} (${c.size}) ×${c.qty}</span><span>${rp(p.price * c.qty)}</span></div>`; }).join("")}
+  <div class="line"><span>Subtotal</span><span>${rp(coSub())}</span></div><div class="line"><span>Ongkos kirim</span><span>${rp(SHIP)}</span></div><div class="line tot"><span>Total</span><span>${rp(coSub() + SHIP)}</span></div>
+  <div class="acts"><button type="button" class="btn" data-a="back">Kembali</button><button class="btn pri" type="submit" id="sbm">Buat pesanan</button></div></form>`, "wide");
 }
 const HOW = { "Transfer BCA": "Transfer ke BCA 123 456 7890 a.n. Rel Pakaian.", "Transfer Mandiri": "Transfer ke Mandiri 098 765 4321 a.n. Rel Pakaian.", "GoPay": "Kirim ke GoPay 0812-0000-1111 a.n. Rel Pakaian.", "OVO": "Kirim ke OVO 0812-0000-1111 a.n. Rel Pakaian.", "QRIS": "Pindai kode QRIS yang kami kirim lewat WhatsApp.", "Bayar di tempat (COD)": "Siapkan uang pas saat kurir tiba." };
 async function placeOrder(f) {
   const btn = $("#sbm"); btn.disabled = true; btn.textContent = "Memproses…";
   try {
-    last = await api("/api/orders", { ...Object.fromEntries(new FormData(f)), items: cart });
-    cart = []; count(); await load();
+    last = await api("/api/orders", { ...Object.fromEntries(new FormData(f)), items: co.items });
+    if (!co.now) {   // dari keranjang: hanya item yang dibayar yang keluar dari keranjang
+      const ks = new Set(co.items.map(c => c.id + "|" + c.size));
+      cart = cart.filter(c => !ks.has(ck(c))); ks.forEach(k => chk.delete(k)); persist();
+    }
+    co = null; count(); await load();
     last.status === "menunggu" ? payScreen() : done();
   } catch (e) {
     btn.disabled = false; btn.textContent = "Buat pesanan"; toast(e.message);
@@ -185,13 +206,28 @@ document.addEventListener("click", e => {
   else if (a === "close") closeM();
   else if (a === "go") go(+b.dataset.d);
   else if (a === "size") { sel.size = b.dataset.s; sel.qty = 1; drawDetail(); }
-  else if (a === "qty") { const p = prod(sel.id); sel.qty = Math.max(1, Math.min(Math.max(1, sz(p, sel.size) - inCart(p.id, sel.size)), sel.qty + +b.dataset.d)); drawDetail(); }
+  else if (a === "qty") { const p = prod(sel.id); sel.qty = Math.max(1, Math.min(Math.max(1, sz(p, sel.size)), sel.qty + +b.dataset.d)); drawDetail(); }
   else if (a === "add") { if (addSel()) { closeM(); toast("Ditambahkan ke keranjang"); } }
-  else if (a === "buynow") { if (addSel()) drawCheckout(); }
+  else if (a === "buynow") {   // beli langsung: hanya produk ini, keranjang tidak ikut
+    if (!user) { needLogin(drawDetail, "Masuk atau daftar dulu untuk membeli produk ini."); return; }
+    const p = prod(sel.id); if (sel.qty > sz(p, sel.size)) { toast("Stok ukuran ini tidak cukup"); return; }
+    co = { items: [{ id: sel.id, size: sel.size, qty: sel.qty }], now: true }; drawCheckout();
+  }
   else if (a === "cart") user ? drawCart() : needLogin(drawCart, "Masuk untuk melihat keranjang Anda.");
-  else if (a === "cq") { const c = cart[i], p = prod(c.id), n = c.qty + +b.dataset.d; if (n < 1) return; if (n > sz(p, c.size) - inCart(p.id, c.size) + c.qty) { toast("Stok ukuran ini tidak cukup"); return; } c.qty = n; count(); persist(); drawCart(); }
-  else if (a === "cdel") { cart.splice(i, 1); count(); persist(); drawCart(); }
-  else if (a === "checkout") { cart.length && drawCheckout(); }
+  else if (a === "cq") {
+    const c = cart[i], p = prod(c.id), n = c.qty + +b.dataset.d;
+    if (n < 1) { cart.splice(i, 1); chk.delete(ck(c)); count(); persist(); toast("Dihapus dari keranjang"); drawCart(); return; }   // kurangi sampai nol = hapus
+    if (n > sz(p, c.size)) { toast("Stok ukuran ini tidak cukup"); return; }
+    c.qty = n; count(); persist(); drawCart();
+  }
+  else if (a === "cdel") { chk.delete(ck(cart[i])); cart.splice(i, 1); count(); persist(); drawCart(); }
+  else if (a === "checkout") {   // bayar hanya yang dicentang
+    const s = selItems(); if (!s.length) { toast("Centang minimal satu produk"); return; }
+    co = { items: s.map(c => ({ id: c.id, size: c.size, qty: c.qty })), now: false }; drawCheckout();
+  }
+  else if (a === "ck") { b.checked ? chk.add(b.dataset.k) : chk.delete(b.dataset.k); cartSum(); }
+  else if (a === "ckall") { chk = b.checked ? new Set(cart.map(ck)) : new Set(); document.querySelectorAll('[data-a="ck"]').forEach(x => x.checked = b.checked); cartSum(); }
+  else if (a === "back") co && co.now ? drawDetail() : drawCart();
   else if (a === "login" || a === "register") drawAuth(a);
   else if (a === "logout") logout();
   else if (a === "orders") showOrders();
