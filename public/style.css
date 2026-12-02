@@ -174,3 +174,12 @@ a{color:var(--accent)}
 .xwelcome span{font:600 clamp(30px,5vw,54px)/1.1 Fraunces,Georgia,serif;text-shadow:0 0 18px rgba(160,120,255,.9),0 2px 10px rgba(0,0,0,.6)}
 .xwelcome small{font-size:clamp(13px,1.6vw,17px);letter-spacing:.14em;text-transform:uppercase;opacity:.95;text-shadow:0 1px 8px rgba(0,0,0,.7)}
 @media (max-width:640px){.xbar{position:relative}.xhero{min-height:250px;background-position:50% 0}.xwelcome{top:60%}}
+/* halaman toko: tema terang biru muda -> putih (tetap terang walau HP/laptop mode gelap) */
+html{scroll-behavior:smooth}
+body.shop{--bg:#e9e5dd;--surface:#f7f5f0;--ink:#25231f;--mute:#6b665c;--line:#d3cdc1;--accent:#2f4a7a;--on:#fff;--rail:#6d6a66;--bad:#a8402a;background:linear-gradient(180deg,#cfe8fb 0%,#e6f3fd 45%,#ffffff 100%) fixed}
+body.shop .foot{border-top-color:rgba(47,74,122,.18)}
+/* header memenuhi seluruh layar laptop */
+@media (min-width:641px){.xhero{min-height:100vh;min-height:100svh;background-position:center 30%}}
+.xcue{position:absolute;z-index:2;left:50%;bottom:26px;transform:translateX(-50%);color:#fff;text-decoration:none;font-size:14px;letter-spacing:.08em;text-transform:uppercase;padding:9px 18px;border:1px solid rgba(255,255,255,.7);border-radius:99px;background:rgba(10,6,50,.4);backdrop-filter:blur(4px);white-space:nowrap}
+.xcue:hover{background:rgba(255,255,255,.2)}
+@media (max-width:640px){.xcue{display:none}}
